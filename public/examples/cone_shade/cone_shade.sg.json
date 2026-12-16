@@ -1,0 +1,39 @@
+{
+  "format": "stained-glass-project",
+  "version": 1,
+  "units": "mm",
+  "up_axis": "Y",
+  "obj": "cone_shade.obj",
+  "mtl": "cone_shade.mtl",
+  "source_file": null,
+  "generator": {
+    "name": "Stained Glass Export",
+    "version": "0.1.0",
+    "blender": "5.2.0 LTS"
+  },
+  "exported_at": "2026-12-16T20:46:36+00:00",
+  "dimensions_mm": [
+    250.0,
+    150.0,
+    250.0
+  ],
+  "face_count": 72,
+  "materials": [
+    {
+      "name": "Cream",
+      "color": "#efe3bf",
+      "opacity": 1.0
+    },
+    {
+      "name": "Teal",
+      "color": "#2a9d9b",
+      "opacity": 1.0
+    }
+  ],
+  "settings": {
+    "glass_thickness_mm": 3.0,
+    "foil_gap_mm": 1.0,
+    "flatness_tolerance_mm": 0.5
+  },
+  "checks": []
+}

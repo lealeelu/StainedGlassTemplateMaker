@@ -1,0 +1,44 @@
+{
+  "format": "stained-glass-project",
+  "version": 1,
+  "units": "mm",
+  "up_axis": "Y",
+  "obj": "flat_panel.obj",
+  "mtl": "flat_panel.mtl",
+  "source_file": null,
+  "generator": {
+    "name": "Stained Glass Export",
+    "version": "0.1.0",
+    "blender": "5.2.0 LTS"
+  },
+  "exported_at": "2026-12-16T20:46:36+00:00",
+  "dimensions_mm": [
+    200.0,
+    0.0,
+    250.0
+  ],
+  "face_count": 5,
+  "materials": [
+    {
+      "name": "Amber",
+      "color": "#d99a32",
+      "opacity": 1.0
+    },
+    {
+      "name": "Ruby_Red",
+      "color": "#b3202a",
+      "opacity": 1.0
+    },
+    {
+      "name": "Seedy_Clear",
+      "color": "#e8eee9",
+      "opacity": 1.0
+    }
+  ],
+  "settings": {
+    "glass_thickness_mm": 3.0,
+    "foil_gap_mm": 1.0,
+    "flatness_tolerance_mm": 0.5
+  },
+  "checks": []
+}

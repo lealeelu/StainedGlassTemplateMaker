@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Stained Glass Template Maker</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <aside id="sidebar">
+      <header>
+        <h1>Stained Glass Template Maker</h1>
+      </header>
+
+      <section id="drop-zone" tabindex="0">
+        <p><strong>Drop your model here</strong></p>
+        <p class="hint">The folder from the Blender add-on, or an .obj file (with its .mtl for colors)</p>
+        <div class="buttons">
+          <label class="button">Choose files<input id="file-input" type="file" multiple accept=".obj,.mtl,.json" hidden /></label>
+          <label class="button">Choose folder<input id="folder-input" type="file" webkitdirectory hidden /></label>
+        </div>
+        <p class="hint">
+          Or try an example:
+          <button class="link" data-example="flat_panel">flat panel</button> ·
+          <button class="link" data-example="cone_shade">cone shade</button> ·
+          <button class="link" data-example="bell_shade">bell shade</button>
+        </p>
+      </section>
+
+      <p id="error" role="alert" hidden></p>
+
+      <div id="model-ui" hidden>
+        <section>
+          <h2>Size</h2>
+          <p id="size-from-project" class="hint" hidden>Sized in millimetres by the Blender add-on.</p>
+          <div id="size-plain">
+            <label>OBJ units
+              <select id="unit"></select>
+            </label>
+            <label>Up axis
+              <select id="up-axis">
+                <option value="Y">Y up (Blender's export default)</option>
+                <option value="Z">Z up</option>
+              </select>
+            </label>
+          </div>
+          <label>Resize so the largest side is
+            <span class="input-with-unit"><input id="target-size" type="number" min="1" step="1" placeholder="keep size" /> mm</span>
+          </label>
+        </section>
+
+        <section>
+          <h2 id="model-name">Model</h2>
+          <dl id="model-stats"></dl>
+          <h3>Glass colors</h3>
+          <ul id="materials"></ul>
+        </section>
+
+        <section>
+          <h2>Checks</h2>
+          <label>Flatness tolerance
+            <span class="input-with-unit"><input id="flat-tol" type="number" min="0" step="0.1" value="0.5" /> mm</span>
+          </label>
+          <ul id="checks"></ul>
+          <ul id="notes"></ul>
+        </section>
+      </div>
+    </aside>
+
+    <main id="viewport">
+      <div id="empty-state">
+        <p>No model loaded</p>
+      </div>
+    </main>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
