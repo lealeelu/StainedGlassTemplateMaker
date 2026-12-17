@@ -140,7 +140,7 @@ Input: a flat OBJ, i.e. a planar mesh whose faces or groups are the pieces (a su
 - **Still to do for "done":** print the flat panel pattern and mold, and check the scale and the fit of real cut glass.
 
 ### Phase 2: Lampshade 🚧 in progress (started 2026-12-17)
-- **Simplification slider** (moved from Phase 1). On hold: shown in the settings as a disabled slider marked *(experimental)* in red until it is built.
+- **Simplification slider** (moved from Phase 1). On hold: removed from the settings menu until it is built.
 Input: an open surface of revolution, faceted or fluted (cone, bell, or like lamp 2).
 - **Lampshade detection:** find the vertical axis and the two open boundary loops (top hole and bottom rim).
 - **Panels:** split the shade into N columns around the axis, and number the rows from top to bottom. Labels like `A1…A40`, `B1…`, matching the concept pattern.

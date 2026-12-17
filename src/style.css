@@ -478,21 +478,6 @@ table.cutlist .num {
   background: #f1ede3;
 }
 
-/* Features that are not finished yet. */
-.experimental {
-  color: #ff1a1a;
-  font-weight: 700;
-}
-
-.experimental-setting input[type='range'] {
-  flex: 1;
-}
-
-.experimental-setting input:disabled,
-.experimental-setting output {
-  opacity: 0.55;
-}
-
 /* Collapsible sidebar sections: click a heading to open or close it. */
 details.fold {
   padding: 14px 0;

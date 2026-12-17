@@ -314,7 +314,8 @@ async function promptSaveAs(): Promise<void> {
       ],
       defaultValue: 'save',
     });
-    if (r.value !== 'save' || !r.text) return;
+    if (r.value !== 'save') return;
+    if (!r.text) continue; // no name yet: ask again
     name = r.text;
     const taken = listProjects(localStorage).find((p) => p.name.toLowerCase() === name.toLowerCase());
     if (!taken || taken.id === current?.id) break;

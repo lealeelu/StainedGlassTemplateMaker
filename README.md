@@ -10,7 +10,7 @@ Turns a 3D model into what you need to build it in stained glass: a 1:1 paper pa
 
 Lampshade pieces are labeled by column and row: A1 is the top piece of column A, which faces front (Blender's -Y); B is to its right. The model is taken as the inside surface of the glass, which is the mold's form.
 
-The simplification slider is shown in the settings marked **(experimental)** but does nothing yet.
+The simplification slider is on hold and not in the settings menu yet.
 
 ## Web page
 
