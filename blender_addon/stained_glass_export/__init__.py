@@ -3,6 +3,7 @@
 Adds a "Stained Glass" tab to the 3D viewport sidebar (press N).
 """
 
+import blf
 import bpy
 from bpy.props import (
     BoolProperty,
@@ -20,6 +21,30 @@ from . import checks, export
 def get_prefs(context):
     addon = context.preferences.addons.get(__package__)
     return addon.preferences if addon else None
+
+
+def wrap_text(context, text: str, width_px: float) -> list:
+    """Splits text into lines that fit width_px in the UI font. Blender labels don't wrap by themselves."""
+    prefs = context.preferences
+    blf.size(0, prefs.ui_styles[0].widget.points * prefs.system.ui_scale)
+    lines, line = [], ''
+    for word in text.split():
+        trial = f'{line} {word}' if line else word
+        if line and blf.dimensions(0, trial)[0] > width_px:
+            lines.append(line)
+            line = word
+        else:
+            line = trial
+    if line:
+        lines.append(line)
+    return lines or ['']
+
+
+def draw_wrapped(layout, context, text: str, icon: str, width_px: float):
+    """A label that wraps onto several lines, with the icon on the first line only."""
+    col = layout.column(align=True)
+    for i, line in enumerate(wrap_text(context, text, width_px)):
+        col.label(text=line, icon=icon if i == 0 else 'BLANK1')
 
 
 class SG_Preferences(bpy.types.AddonPreferences):
@@ -182,16 +207,23 @@ class SG_PT_panel(bpy.types.Panel):
         layout.operator(SG_OT_check.bl_idname, icon='CHECKMARK')
         if s.checked:
             box = layout.box()
-            col = box.column(align=True)
+            col = box.column()
+            ui = context.preferences.system.ui_scale
+            # Room for text: the sidebar width includes the category tabs and the panel and box
+            # padding (about 80 px together), and each line starts after an icon and its gap.
+            # Measured against Blender 5.2 screenshots.
+            text_width = context.region.width - 80 * ui
+            icon_width = 30 * ui
+            select_share = 0.7  # warnings put a Select button beside the text
             warnings = [r for r in s.check_results if r.severity == 'warning']
             for r in s.check_results:
                 if r.severity == 'warning':
-                    row = col.row()
-                    row.label(text=r.message, icon='ERROR')
-                    op = row.operator(SG_OT_select.bl_idname, text='Select')
+                    split = col.split(factor=select_share)
+                    draw_wrapped(split, context, r.message, 'ERROR', text_width * select_share - icon_width)
+                    op = split.operator(SG_OT_select.bl_idname, text='Select')
                     op.check_id = r.check_id
                 else:
-                    col.label(text=r.message, icon='INFO')
+                    draw_wrapped(col, context, r.message, 'INFO', text_width - icon_width)
             if not warnings:
                 col.label(text='No problems found', icon='CHECKMARK')
 
