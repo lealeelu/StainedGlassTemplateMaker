@@ -51,4 +51,12 @@ blender_addon/  the Blender add-on and its headless tests
 scripts/        helpers for running Blender
 public/examples sample exports
 tests/          unit tests
+  test-files/   hand-made Blender files and their committed exports
 ```
+
+### Test files
+`tests/test-files/square.blend` is a real Blender file: one 30 mm blue square in a scene using millimetre units, plus 3D-print helper boxes that must not be exported. Two tests use it:
+- `npm run test:blender` opens `square.blend`, exports it, and compares the result with the committed export in `tests/test-files/square/`.
+- `npm test` loads that committed export through the web page's own code.
+
+If the add-on's output changes on purpose, re-export `square.blend` from Blender (name `square`, output folder `tests/test-files`) and commit the new files.

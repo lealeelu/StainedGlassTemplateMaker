@@ -214,6 +214,49 @@ def test_timestamp_and_safe_names(tmp):
     assert os.path.basename(result.obj_path) == 'a_b_c.obj'
 
 
+TEST_FILES = os.path.join(os.path.dirname(os.path.dirname(HERE)), 'tests', 'test-files')
+
+
+def strip_header(text):
+    """OBJ/MTL text without Blender's comment lines, which name the Blender version and file."""
+    return '\n'.join(line for line in text.splitlines() if not line.startswith('#'))
+
+
+def test_square_blend_matches_committed_export(tmp):
+    """A real .blend made by hand: mm scene units, other visible meshes that must not be exported.
+
+    Re-exports tests/test-files/square.blend and compares with the export committed next to it.
+    If the add-on's output changes on purpose, re-export square.blend from Blender to update it.
+    """
+    bpy.ops.wm.open_mainfile(filepath=os.path.join(TEST_FILES, 'square.blend'))
+    scene = bpy.context.scene
+    for o in bpy.context.view_layer.objects:
+        o.select_set(o.name == 'Plane')
+    result = export_to(tmp, scene, project_name='square', export_scope='SELECTED', add_timestamp=False)
+
+    expected_dir = os.path.join(TEST_FILES, 'square')
+    for name in ('square.obj', 'square.mtl'):
+        with open(os.path.join(result.folder, name)) as f:
+            got = strip_header(f.read())
+        with open(os.path.join(expected_dir, name)) as f:
+            want = strip_header(f.read())
+        assert got == want, f'{name} differs from the committed export:\n{got}\n---\n{want}'
+
+    with open(result.project_path) as f:
+        got = json.load(f)
+    with open(os.path.join(expected_dir, 'square.sg.json')) as f:
+        want = json.load(f)
+    for key in ('exported_at', 'generator'):
+        got.pop(key)
+        want.pop(key)
+    assert got == want, f'project file differs:\n{got}\n---\n{want}'
+
+    # Sanity checks on top of the comparison.
+    assert got['dimensions_mm'] == [30.0, 0.0, 30.0]
+    assert got['face_count'] == 1, 'only the selected Plane, not the visible Print Area boxes'
+    assert got['materials'] == [{'name': 'Material.002', 'color': '#4239e7', 'opacity': 1.0}]
+
+
 def main():
     tests = [(n, f) for n, f in globals().items() if n.startswith('test_') and callable(f)]
     failed = 0

@@ -6,3 +6,6 @@ build/
 __pycache__/
 *.pyc
 .claude/settings.local.json
+
+# Blender backup files
+*.blend1
