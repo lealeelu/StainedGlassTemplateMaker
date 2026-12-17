@@ -14,8 +14,6 @@ import { textStrokes } from './strokeFont';
 /** Hole for a piece of 1.75 mm filament used as an alignment dowel. */
 export const DOWEL_HOLE_MM = 2.0;
 const BOSS = { across: 12, deep: 5, along: 10 };
-/** The foot follows the outline of the mold's lowest this-many mm. */
-const FOOT_BAND_MM = 1;
 /** How far ribs reach down into the shell, so they fuse with it. */
 const RIB_ROOT = 0.8;
 
@@ -33,7 +31,7 @@ function normalize(a: Vec3): Vec3 {
  * into a shell, with ribs between the pieces, a wall along each rim (on a skirt that continues the
  * surface past the rim), and each label engraved in its cell. If it doesn't fit the printer, it is
  * cut into wedges along column lines, with bosses and dowel holes to line the parts up. A foot under
- * the bottom edge, as tall as the base thickness, keeps it steady on the print bed.
+ * the bottom rim, reaching the base thickness below it, keeps it steady on the print bed.
  *
  * Works in "print" coordinates: Blender's axes with the shade's axis as Z and the bottom rim at
  * Z = 0 (X right, Y back).
@@ -187,6 +185,33 @@ export function buildShadeMold(
       solids.push(keep(Manifold.hull(base.flatMap((p) => [add(p, scale(n, -RIB_ROOT)), add(p, scale(n, H))]))));
     }
 
+    // A foot under the bottom rim: the whole end of the mold there (shell, skirt and rim wall) carried
+    // straight down to a flat bottom, so it stands steady on the print bed and is solidly joined to
+    // the mold. Everything in it is past the edge of the cells, so it never gets in the glass's way.
+    if (s.baseThicknessMm > 0) {
+      const ends = new Map<number, Vec3[]>(); // bottom-rim vertex → points of the mold's end there
+      for (const { a, b, f } of boundary) {
+        if (Q.get(a)![2] > shade.height / 2 || Q.get(b)![2] > shade.height / 2) continue; // top rim
+        const n = normal.get(f)!;
+        for (const v of [a, b]) {
+          const q = Q.get(v)!;
+          const k = skirt.get(v)!;
+          const cellEdge = add(q, scale(k, -inset / s.borderWidthMm));
+          const pts = [q, add(q, inward.get(v)!), add(q, k), add(add(q, k), inward.get(v)!), add(add(q, k), scale(n, H)), add(cellEdge, scale(n, H))];
+          ends.set(v, [...(ends.get(v) ?? []), ...pts]);
+        }
+      }
+      const lowest = Math.min(...[...ends.values()].flat().map((p) => p[2]));
+      const floor = lowest - s.baseThicknessMm;
+      for (const { a, b } of boundary) {
+        const pa = ends.get(a);
+        const pb = ends.get(b);
+        if (!pa || !pb) continue;
+        const pts = [...pa, ...pb];
+        solids.push(keep(Manifold.hull([...pts, ...pts.map((p): Vec3 => [p[0], p[1], floor])])));
+      }
+    }
+
     // --- Engraved labels ---
     const depth = Math.min(s.engraveDepthMm, T - 0.6);
     const engravings: Manifold[] = [];
@@ -224,16 +249,6 @@ export function buildShadeMold(
 
     let mold = keep(Manifold.union(solids));
     if (engravings.length) mold = keep(Manifold.difference(mold, keep(Manifold.union(engravings))));
-
-    // A foot: the outline of the bottom edge, extended straight down, so the mold stands flat and
-    // steady on the print bed instead of on a thin slanted rim.
-    if (s.baseThicknessMm > 0) {
-      const z0 = mold.boundingBox().min[2];
-      const band = keep(mold.trimByPlane([0, 0, -1], -(z0 + FOOT_BAND_MM)));
-      const outline = keep(band.project());
-      const foot = keep(keep(outline.extrude(s.baseThicknessMm + 0.01)).translate([0, 0, z0 - s.baseThicknessMm]));
-      mold = keep(Manifold.union(mold, foot));
-    }
 
     // --- Split to fit the printer ---
     const n = shade.columns.length;
