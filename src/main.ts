@@ -44,6 +44,8 @@ let input: ModelInput | null = null;
 let model: Model | null = null;
 let project: GlassProject | null = null;
 let mold: Mold | Error | null = null;
+/** Frame the next mold shown (a new model, or a new size), instead of keeping the current view. */
+let reframeMold = true;
 let activeTab = 'model';
 let activeCheck: string | null = null;
 const wasmReady: Promise<ManifoldToplevel> = loadManifold();
@@ -143,6 +145,7 @@ async function rebuild(reframe: boolean): Promise<void> {
     return;
   }
   mold = null;
+  if (reframe) reframeMold = true;
   activeCheck = null;
   viewer.setModel(model, !reframe);
   $('empty-state').hidden = true;
@@ -342,7 +345,8 @@ async function renderMold(p: GlassProject): Promise<void> {
   }
   message.hidden = true;
   button.disabled = false;
-  moldViewer.setMold(mold.preview);
+  moldViewer.setMold(mold.preview, !reframeMold);
+  reframeMold = false;
   const grams = (mold.volumeMm3 / 1000) * 1.24; // PLA
   const dims = (m: { size: [number, number, number] }) => m.size.map((v) => round(v, 0)).join(' × ') + ' mm';
   if (mold.parts.length === 1) {
@@ -464,4 +468,58 @@ flatTolInput.addEventListener('change', () => rebuild(false));
       if (tab && ['model', 'pattern', 'mold', 'cutlist'].includes(tab)) selectTab(tab);
     });
   }
+}
+
+// Collapsible sidebar sections remember which ones were closed.
+{
+  const KEY = 'sg-folds-v1';
+  let closed: string[] = [];
+  try {
+    closed = JSON.parse(localStorage.getItem(KEY) ?? '[]') as string[];
+  } catch {
+    closed = [];
+  }
+  document.querySelectorAll<HTMLDetailsElement>('details.fold').forEach((d) => {
+    const name = d.dataset.fold!;
+    if (closed.includes(name)) d.open = false;
+    d.addEventListener('toggle', () => {
+      const set = new Set(closed);
+      if (d.open) set.delete(name);
+      else set.add(name);
+      closed = [...set];
+      localStorage.setItem(KEY, JSON.stringify(closed));
+    });
+  });
+}
+
+// Hover (or tab into) a setting for a longer description of what it does.
+{
+  const tip = el('div', undefined, 'tooltip');
+  tip.setAttribute('role', 'tooltip');
+  tip.hidden = true;
+  document.body.append(tip);
+  let current: HTMLElement | null = null;
+  const show = (target: HTMLElement) => {
+    current = target;
+    tip.textContent = target.dataset.tip ?? '';
+    tip.hidden = false;
+    // Beside the sidebar, level with the setting; kept on screen.
+    const r = target.getBoundingClientRect();
+    const side = $('sidebar').getBoundingClientRect();
+    tip.style.left = `${side.right + 10}px`;
+    const top = Math.min(r.top, window.innerHeight - tip.offsetHeight - 10);
+    tip.style.top = `${Math.max(10, top)}px`;
+  };
+  const hide = (target: HTMLElement) => {
+    if (current !== target) return;
+    current = null;
+    tip.hidden = true;
+  };
+  document.querySelectorAll<HTMLElement>('[data-tip]').forEach((elt) => {
+    elt.addEventListener('mouseenter', () => show(elt));
+    elt.addEventListener('mouseleave', () => hide(elt));
+    elt.addEventListener('focusin', () => show(elt));
+    elt.addEventListener('focusout', () => hide(elt));
+  });
+  $('sidebar').addEventListener('scroll', () => current && hide(current));
 }

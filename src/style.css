@@ -366,10 +366,6 @@ label.check {
 label.check .hint {
   grid-column: 2;
 }
-h2.sub {
-  margin-top: 18px;
-}
-
 table.cutlist {
   border-collapse: collapse;
   margin: 4px 0 18px;
@@ -491,4 +487,80 @@ table.cutlist .num {
 .experimental-setting input:disabled,
 .experimental-setting output {
   opacity: 0.55;
+}
+
+/* Collapsible sidebar sections: click a heading to open or close it. */
+details.fold {
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+
+details.fold > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+details.fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+details.fold > summary::before {
+  content: '';
+  width: 0;
+  height: 0;
+  border-style: solid;
+  border-width: 4px 0 4px 6px;
+  border-color: transparent transparent transparent var(--muted);
+  transition: transform 0.15s;
+  flex: none;
+}
+
+details.fold[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+details.fold > summary h2 {
+  margin: 0;
+}
+
+details.fold[open] > summary {
+  margin-bottom: 10px;
+}
+
+details.fold > summary:hover h2 {
+  color: var(--ink);
+}
+
+p.reset {
+  border-top: 1px solid var(--line);
+  margin: 0;
+  padding: 12px 0;
+}
+
+/* Setting descriptions, shown beside the sidebar on hover or focus. */
+[data-tip] {
+  cursor: help;
+}
+
+[data-tip] input,
+[data-tip] select {
+  cursor: auto;
+}
+
+.tooltip {
+  position: fixed;
+  z-index: 50;
+  max-width: 300px;
+  padding: 8px 11px;
+  background: #2b2a27;
+  color: #fbfaf7;
+  border-radius: 6px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+  pointer-events: none;
 }

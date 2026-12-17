@@ -45,7 +45,8 @@ export class MoldViewer {
     loop();
   }
 
-  setMold(mold: MoldMesh | null): void {
+  /** Shows a mold. With `keepCamera`, the view stays where it is (e.g. after a settings change). */
+  setMold(mold: MoldMesh | null, keepCamera = false): void {
     for (const child of [...this.content.children]) {
       this.content.remove(child);
       disposeTree(child);
@@ -86,7 +87,8 @@ export class MoldViewer {
       this.controls.update();
       this.render();
     };
-    this.home();
+    if (keepCamera) this.render();
+    else this.home();
   }
 
   private resize(): void {

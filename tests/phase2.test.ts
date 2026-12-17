@@ -164,3 +164,22 @@ describe('zip', () => {
     save('test.zip', buf);
   });
 });
+
+describe('lampshade foot', () => {
+  it('extends the bottom straight down by the base thickness', async () => {
+    const { buildMold } = await import('../src/project');
+    const height = (base: number) =>
+      buildMold(wasm, buildProject(wasm, example('cone_shade'), settings({ baseThicknessMm: base }))).parts[0]!.mesh;
+    const thin = height(2);
+    const thick = height(6);
+    expect(thick.size[2] - thin.size[2]).toBeCloseTo(4, 1);
+    // A wider base adds volume, but not more than a solid ring under the rim would.
+    expect(thick.volumeMm3).toBeGreaterThan(thin.volumeMm3);
+    // Footprint stays the same: the foot goes straight down.
+    expect(thick.size[0]).toBeCloseTo(thin.size[0], 1);
+    // The bottom is flat: plenty of vertices sit on z = 0.
+    let onBed = 0;
+    for (let i = 2; i < thick.positions.length; i += 3) if (thick.positions[i]! < 1e-3) onBed++;
+    expect(onBed).toBeGreaterThan(24);
+  }, 60000);
+});

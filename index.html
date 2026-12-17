@@ -30,104 +30,107 @@
       <p id="error" role="alert" hidden></p>
 
       <div id="model-ui" hidden>
-        <section>
-          <h2 id="model-name">Model</h2>
+        <details class="fold" data-fold="model" open>
+          <summary><h2 id="model-name">Model</h2></summary>
           <dl id="model-stats"></dl>
           <h3>Glass colors</h3>
           <ul id="materials"></ul>
-        </section>
+        </details>
 
-        <section>
-          <h2>Checks</h2>
+        <details class="fold" data-fold="checks" open>
+          <summary><h2>Checks</h2></summary>
           <ul id="checks"></ul>
           <ul id="notes"></ul>
-        </section>
+        </details>
 
-        <section>
-          <h2>Size</h2>
+        <details class="fold" data-fold="size" open>
+          <summary><h2>Size</h2></summary>
           <p id="size-from-project" class="hint" hidden>Sized in millimetres by the Blender add-on.</p>
           <div id="size-plain">
-            <label>OBJ units
+            <label data-tip="The unit the numbers in the OBJ file are in. Blender exports metres unless you changed the scene&#x27;s unit scale. Only asked for plain OBJ files: the add-on&#x27;s project file already says the model is in millimetres.">OBJ units
               <select id="unit"></select>
             </label>
-            <label>Up axis
+            <label data-tip="Which axis points up in the OBJ file. Blender&#x27;s OBJ export turns its Z-up into Y-up by default. Used to stand the model upright and to find a lampshade&#x27;s axis.">Up axis
               <select id="up-axis">
                 <option value="Y">Y up (Blender's export default)</option>
                 <option value="Z">Z up</option>
               </select>
             </label>
           </div>
-          <label>Resize so the largest side is
+          <label data-tip="Scales the whole model so its longest side is this many millimetres, keeping its proportions. Every piece, the pattern and the mold scale with it. Leave empty to keep the size from the file.">Resize so the largest side is
             <span class="input-with-unit"><input id="target-size" type="number" min="1" step="1" placeholder="keep size" /> mm</span>
           </label>
-        </section>
+        </details>
 
-        <section id="settings">
-          <h2>Glass &amp; pattern</h2>
+        <details class="fold" data-fold="glass" open>
+          <summary><h2>Glass &amp; pattern</h2></summary>
           <div class="grid2">
-            <label>Foil gap
+            <label data-tip="Space between neighboring pieces for copper foil and solder. Every piece is cut smaller by half this on each side, lead lines on the full-size pattern are this wide, and mold ribs are this wide minus the clearance. About 1 mm is typical for copper foil.">Foil gap
               <span class="input-with-unit"><input data-setting="foilGapMm" type="number" min="0" max="5" step="0.1" /> mm</span>
             </label>
-            <label>Glass thickness
+            <label data-tip="Thickness of your sheet glass. Saved with the project, but not used by the pattern or mold yet: the model is taken as the inside surface of the glass, so the mold matches it directly.">Glass thickness
               <span class="input-with-unit"><input data-setting="glassThicknessMm" type="number" min="1" max="10" step="0.5" /> mm</span>
             </label>
-            <label>Smallest piece
+            <label data-tip="Pieces narrower than this at their narrowest point get a warning in Checks. Very thin pieces are hard to cut and to wrap in foil, and tend to crack.">Smallest piece
               <span class="input-with-unit"><input data-setting="minPieceMm" type="number" min="0" step="1" /> mm</span>
             </label>
-            <label>Waste allowance
+            <label data-tip="Extra glass to buy on top of the exact area, for breakage, offcuts and grain or color matching. Used for the &quot;To buy&quot; column of the cut list.">Waste allowance
               <span class="input-with-unit"><input data-setting="wastePercent" type="number" min="0" max="100" step="5" /> %</span>
             </label>
           </div>
-          <label>Paper
+          <label data-tip="Paper size for the pattern PDF. Big sheets are split across several pages that overlap by 10 mm, with + marks for lining them up. Print at 100% (Actual size).">Paper
             <select data-setting="paper"></select>
           </label>
-          <label>Pattern style
+          <label data-tip="Light color fill tints each piece with a pale version of its glass color. Outlines only prints just the lines and labels, to save ink.">Pattern style
             <select data-setting="patternFill">
               <option value="tint">Light color fill</option>
               <option value="outline">Outlines only (saves ink)</option>
             </select>
           </label>
-          <label>Flatness tolerance
+          <label data-tip="How far a face&#x27;s corners may sit off a flat plane before Checks warns that it isn&#x27;t flat. Each glass piece must be flat, so a face that bends can&#x27;t be cut as one piece.">Flatness tolerance
             <span class="input-with-unit"><input id="flat-tol" type="number" min="0" step="0.1" value="0.5" /> mm</span>
           </label>
-          <label class="check">
+          <label class="check" data-tip="Joins neighboring faces that have the same glass color and lie in the same plane into one piece. Useful when a model was split into triangles on export. Leave it off for Blender designs where each face is meant to be one piece.">
             <input data-setting="mergeFaces" type="checkbox" />
             Merge flat neighboring faces of the same color into one piece
             <span class="hint">For models whose pieces were split into triangles. Leave off for Blender designs.</span>
           </label>
-          <label class="experimental-setting">
+          <label class="experimental-setting" data-tip="Will reduce the number of pieces by merging neighbors into fewer, larger ones while keeping every piece flat. Not working yet.">
             <span>Simplify <span class="experimental">(experimental)</span></span>
             <span class="input-with-unit"><input id="simplify" type="range" min="0" max="80" step="5" value="0" disabled /> <output>0%</output></span>
             <span class="hint">Fewer, larger pieces. Not working yet: the pattern always uses every face as a piece.</span>
           </label>
+        </details>
 
-          <h2 class="sub">Mold</h2>
+        <details class="fold" data-fold="mold" open>
+          <summary><h2>3D-printable mold</h2></summary>
           <div class="grid2">
-            <label>Clearance
+            <label data-tip="Extra room on every side of each piece in its mold cell, so cut glass drops in easily. Larger clearance makes ribs thinner (rib width = foil gap − 2 × clearance).">Clearance
               <span class="input-with-unit"><input data-setting="clearanceMm" type="number" min="0" max="1" step="0.05" /> mm</span>
             </label>
-            <label>Rib height
+            <label data-tip="How far the ribs between cells stand up from the mold surface. Taller ribs hold the pieces more firmly; lower ribs make it easier to lift pieces out after foiling.">Rib height
               <span class="input-with-unit"><input data-setting="ribHeightMm" type="number" min="0.5" max="10" step="0.5" /> mm</span>
             </label>
-            <label>Base thickness
+            <label data-tip="Flat panels: thickness of the base plate under the mold. Lampshades: height of the foot under the bottom rim, which goes straight down from the rim's outline so the mold stands flat and steady on the print bed. Thicker is sturdier but uses more filament and print time.">Base thickness
               <span class="input-with-unit"><input data-setting="baseThicknessMm" type="number" min="1" max="10" step="0.5" /> mm</span>
             </label>
-            <label>Shade shell
+            <label data-tip="Wall thickness of a lampshade mold&#x27;s form, under the cells. Thicker is stiffer but heavier and slower to print.">Shade shell
               <span class="input-with-unit"><input data-setting="shellThicknessMm" type="number" min="1.2" max="10" step="0.5" /> mm</span>
             </label>
-            <label>Border width
+            <label data-tip="Width of the wall around the outside edge: around a flat panel, and along a lampshade&#x27;s top and bottom rims. It stops the outer pieces from sliding off.">Border width
               <span class="input-with-unit"><input data-setting="borderWidthMm" type="number" min="1" max="20" step="0.5" /> mm</span>
             </label>
-            <label>Label depth
+            <label data-tip="How deep each piece&#x27;s label is engraved into the floor of its cell in the mold. Deeper labels are easier to read, but the surface under the glass gets less even.">Label depth
               <span class="input-with-unit"><input data-setting="engraveDepthMm" type="number" min="0" max="1.5" step="0.1" /> mm</span>
             </label>
-            <label>Printer bed
+            <label data-tip="Size of your 3D printer&#x27;s bed (square). Lampshade molds bigger than this are cut into wedge parts that fit, keeping 2 mm clear of the edges. Flat molds that are too big get a warning.">Printer bed
               <span class="input-with-unit"><input id="bed-size" type="number" min="50" step="1" /> mm</span>
             </label>
           </div>
           <p id="rib-width" class="hint"></p>
-          <button id="reset-settings" class="link">Reset to defaults</button>
-        </section>
+        </details>
+
+        <p class="reset"><button id="reset-settings" class="link">Reset settings to defaults</button></p>
       </div>
     </aside>
 
@@ -135,7 +138,7 @@
       <nav id="tabs" role="tablist" hidden>
         <button role="tab" data-tab="model" aria-selected="true">3D model</button>
         <button role="tab" data-tab="pattern">Pattern</button>
-        <button role="tab" data-tab="mold">Mold</button>
+        <button role="tab" data-tab="mold">3D-printable mold</button>
         <button role="tab" data-tab="cutlist">Cut list</button>
       </nav>
 
