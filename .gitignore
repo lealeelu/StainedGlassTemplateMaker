@@ -9,3 +9,6 @@ __pycache__/
 
 # Blender backup files
 *.blend1
+
+# Personal example models (not shared)
+/My examples/
