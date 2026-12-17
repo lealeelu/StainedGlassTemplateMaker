@@ -183,3 +183,17 @@ describe('lampshade foot', () => {
     expect(onBed).toBeGreaterThan(24);
   }, 60000);
 });
+
+describe('lampshade foot width', () => {
+  it('a thicker base adds a wider flat ring inside the rim, not outside it', async () => {
+    const { buildMold } = await import('../src/project');
+    const mold = (w: number) =>
+      buildMold(wasm, buildProject(wasm, example('cone_shade'), settings({ footThicknessMm: w }))).parts[0]!.mesh;
+    const narrow = mold(1);
+    const wide = mold(15);
+    expect(wide.volumeMm3).toBeGreaterThan(narrow.volumeMm3 + 1000);
+    // Same outside size: the extra width goes inward.
+    expect(wide.size[0]).toBeCloseTo(narrow.size[0], 1);
+    expect(wide.size[2]).toBeCloseTo(narrow.size[2], 1);
+  }, 60000);
+});

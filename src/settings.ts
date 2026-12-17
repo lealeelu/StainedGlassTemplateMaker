@@ -7,7 +7,10 @@ export interface GlassSettings {
   glassThicknessMm: number;
   /** Height of the mold ribs above the base plate. */
   ribHeightMm: number;
+  /** "Base height" in the page: the flat mold's base plate, or a lampshade mold's foot. */
   baseThicknessMm: number;
+  /** How wide a lampshade mold's foot is at the bottom, measured in from the outside of the rim. */
+  footThicknessMm: number;
   /** Wall thickness of a lampshade mold's shell. */
   shellThicknessMm: number;
   /** Width of the wall around the outside of a flat mold. */
@@ -43,6 +46,7 @@ export const DEFAULT_SETTINGS: GlassSettings = {
   ribHeightMm: 2.0,
   baseThicknessMm: 2.0,
   shellThicknessMm: 2.5,
+  footThicknessMm: 8,
   borderWidthMm: 3.0,
   engraveDepthMm: 0.4,
   minPieceMm: 12,

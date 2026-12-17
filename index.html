@@ -111,8 +111,11 @@
             <label data-tip="How far the ribs between cells stand up from the mold surface. Taller ribs hold the pieces more firmly; lower ribs make it easier to lift pieces out after foiling.">Rib height
               <span class="input-with-unit"><input data-setting="ribHeightMm" type="number" min="0.5" max="10" step="0.5" /> mm</span>
             </label>
-            <label data-tip="Flat panels: thickness of the base plate under the mold. Lampshades: height of the foot under the bottom rim, which goes straight down from the rim's outline so the mold stands flat and steady on the print bed. Thicker is sturdier but uses more filament and print time.">Base thickness
+            <label data-tip="Flat panels: height of the base plate the ribs stand on. Lampshades: height of the foot under the bottom rim, which goes straight down from the rim so the mold stands flat and steady on the print bed. Higher is sturdier but uses more filament and print time.">Base height
               <span class="input-with-unit"><input data-setting="baseThicknessMm" type="number" min="1" max="10" step="0.5" /> mm</span>
+            </label>
+            <label data-tip="Lampshades only: how wide the flat bottom of the foot is, measured in from the outside of the bottom rim. Wider stands steadier and grips the print bed better. The extra width goes inward, under the hollow of the shade, so it never touches the glass. It is never narrower than the mold's own edge.">Base thickness
+              <span class="input-with-unit"><input data-setting="footThicknessMm" type="number" min="1" max="40" step="1" /> mm</span>
             </label>
             <label data-tip="Wall thickness of a lampshade mold&#x27;s form, under the cells. Thicker is stiffer but heavier and slower to print.">Shade shell
               <span class="input-with-unit"><input data-setting="shellThicknessMm" type="number" min="1.2" max="10" step="0.5" /> mm</span>

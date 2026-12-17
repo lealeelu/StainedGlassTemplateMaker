@@ -31,7 +31,7 @@ function normalize(a: Vec3): Vec3 {
  * into a shell, with ribs between the pieces, a wall along each rim (on a skirt that continues the
  * surface past the rim), and each label engraved in its cell. If it doesn't fit the printer, it is
  * cut into wedges along column lines, with bosses and dowel holes to line the parts up. A foot under
- * the bottom rim, reaching the base thickness below it, keeps it steady on the print bed.
+ * the bottom rim, reaching the base height below it, keeps it steady on the print bed.
  *
  * Works in "print" coordinates: Blender's axes with the shade's axis as Z and the bottom rim at
  * Z = 0 (X right, Y back).
@@ -188,6 +188,8 @@ export function buildShadeMold(
     // A foot under the bottom rim: the whole end of the mold there (shell, skirt and rim wall) carried
     // straight down to a flat bottom, so it stands steady on the print bed and is solidly joined to
     // the mold. Everything in it is past the edge of the cells, so it never gets in the glass's way.
+    // Its flat bottom is at least "base thickness" wide, measured in from the outside of the rim; the
+    // extra width goes inward, under the hollow of the shade.
     if (s.baseThicknessMm > 0) {
       const ends = new Map<number, Vec3[]>(); // bottom-rim vertex → points of the mold's end there
       for (const { a, b, f } of boundary) {
@@ -203,6 +205,16 @@ export function buildShadeMold(
       }
       const lowest = Math.min(...[...ends.values()].flat().map((p) => p[2]));
       const floor = lowest - s.baseThicknessMm;
+      // Widen the foot inward where the mold's own edge is narrower than the base thickness.
+      const radius = (p: Vec3) => Math.hypot(p[0], p[1]);
+      for (const [v, pts] of ends) {
+        const outer = Math.max(...pts.map(radius));
+        const inner = outer - s.footThicknessMm;
+        if (inner >= Math.min(...pts.map(radius)) || inner <= 0) continue;
+        const q = Q.get(v)!;
+        const dir = [q[0] / radius(q), q[1] / radius(q)];
+        pts.push([dir[0]! * inner, dir[1]! * inner, lowest], [dir[0]! * inner, dir[1]! * inner, floor]);
+      }
       for (const { a, b } of boundary) {
         const pa = ends.get(a);
         const pb = ends.get(b);
