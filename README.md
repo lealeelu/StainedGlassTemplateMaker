@@ -12,6 +12,8 @@ Lampshade molds and the simplification slider come in Phase 2.
 
 ## Web page
 
+**Live site:** https://lealeelu.github.io/StainedGlassTemplateMaker/ (deployed automatically from `main` by `.github/workflows/pages.yml`, after the unit tests pass).
+
 ```sh
 npm install
 npm run dev        # http://localhost:5173
@@ -25,6 +27,7 @@ Drop the folder the Blender add-on exported (or an `.obj` with its `.mtl`) onto 
 |---|---|
 | `npm run dev` | Start the page locally |
 | `npm run build` | Typecheck and build the static site into `dist/` |
+| `npm run preview` | Serve the built site the way GitHub Pages does, under `/StainedGlassTemplateMaker/` |
 | `npm test` | Unit tests (Vitest) |
 | `npm run test:blender` | Blender add-on tests, run headless in Blender |
 | `npm run examples` | Rebuild the example models in `public/examples/` with the add-on |
