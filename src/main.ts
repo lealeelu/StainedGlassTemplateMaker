@@ -8,6 +8,8 @@ import type { ModelCheck } from './mesh/checks';
 import { buildModel, type Model, type ModelInput } from './model';
 import type { Mold } from './mold/mesh';
 import { zip } from './io/zip';
+import { showDialog } from './ui/dialog';
+import { deleteProject, exportProject, freeName, importProject, listProjects, loadProject, projectFileName, saveProject } from './io/savedProjects';
 import { toBinaryStl } from './mold/stl';
 import { hex } from './pattern/drawing';
 import { buildPatternPdf, displayName } from './pattern/pdf';
@@ -153,10 +155,12 @@ async function rebuild(reframe: boolean): Promise<void> {
   $('tabs').hidden = false;
   renderSidebar(project);
   renderTab();
+  renderProjectBar();
 }
 
 async function load(newInput: ModelInput): Promise<void> {
   showError(null);
+  current = null; // a new model, not saved yet
   input = newInput;
   const p = newInput.project;
   if (p) {
@@ -167,9 +171,261 @@ async function load(newInput: ModelInput): Promise<void> {
   }
   targetSizeInput.value = '';
   await rebuild(true);
+  setSaveStatus(null);
+  renderSaved();
+  renderProjectBar();
+}
+
+// ---------------------------------------------------------------- saved projects
+
+/** The saved project now open, if any, and its settings as last saved (to spot changes). */
+let current: { id: string; name: string; savedAt: string; snapshot: string } | null = null;
+
+/** Everything a save stores besides the model files, as text for comparing. */
+function snapshot(): string {
+  return JSON.stringify({ settings, options: { ...modelOptions(), unit: unitSelect.value } });
+}
+
+function isDirty(): boolean {
+  return !!current && snapshot() !== current.snapshot;
+}
+
+/** Asks before throwing away unsaved changes. True if it's fine to go on. */
+async function confirmDiscard(): Promise<boolean> {
+  if (!isDirty()) return true;
+  const { value } = await showDialog({
+    title: 'Unsaved changes',
+    message: `"${current!.name}" has changes that aren't saved yet.`,
+    buttons: [
+      { value: 'cancel', label: 'Cancel', kind: 'plain' },
+      { value: 'discard', label: 'Discard changes', kind: 'danger' },
+      { value: 'save', label: 'Save', kind: 'primary' },
+    ],
+    defaultValue: 'save',
+  });
+  if (value === 'save') {
+    save();
+    return !isDirty();
+  }
+  return value === 'discard';
+}
+
+function renderProjectBar(): void {
+  const bar = $('project-bar');
+  bar.hidden = !input;
+  const dirty = isDirty();
+  $('project-name').textContent = current?.name ?? model?.name.replace(/_/g, ' ') ?? '';
+  const state = $('project-state');
+  state.textContent = !current
+    ? 'Not saved'
+    : dirty
+      ? '● Unsaved changes'
+      : `Saved ${new Date(current.savedAt).toLocaleTimeString(undefined, { timeStyle: 'short' })}`;
+  state.classList.toggle('dirty', dirty);
+  $('project-save').hidden = !current;
+  document.title = `${dirty ? '● ' : ''}${current ? `${current.name} – ` : ''}Stained Glass Template Maker`;
+}
+
+function setSaveStatus(text: string | null, isError = false): void {
+  const p = $('save-status');
+  p.hidden = !text;
+  p.textContent = text ?? '';
+  p.style.color = isError ? 'var(--error)' : '';
+}
+
+function renderSaved(): void {
+  const list = $('saved-list');
+  const items = listProjects(localStorage);
+  $('saved-empty').hidden = items.length > 0;
+  list.replaceChildren(
+    ...items.map((item) => {
+      const li = el('li');
+      if (item.id === current?.id) li.classList.add('open');
+      const when = new Date(item.savedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+      const info = el('span');
+      info.append(el('strong', item.name), el('span', ` ${when} · ${Math.max(1, Math.round(item.bytes / 1024))} KB`, 'hint'));
+      const open = el('button', 'Load', 'link');
+      open.hidden = item.id === current?.id;
+      open.addEventListener('click', () => void openSaved(item.id));
+      const del = el('button', 'Delete', 'link danger');
+      del.addEventListener('click', () => {
+        // A second click confirms.
+        if (del.dataset.armed !== '1') {
+          del.dataset.armed = '1';
+          del.textContent = 'Really delete?';
+          setTimeout(() => {
+            del.dataset.armed = '';
+            del.textContent = 'Delete';
+          }, 4000);
+          return;
+        }
+        deleteProject(localStorage, item.id);
+        if (item.id === current?.id) current = null; // the model stays open, now unsaved
+        setSaveStatus(`Deleted "${item.name}".`);
+        renderSaved();
+        renderProjectBar();
+      });
+      const exp = el('button', 'Export', 'link');
+      exp.title = 'Download as a .json file, to back up or open on another computer';
+      exp.addEventListener('click', () => {
+        const file = exportProject(localStorage, item.id);
+        download(file.fileName, file.text, 'application/json');
+      });
+      const actions = el('span', undefined, 'saved-actions');
+      actions.append(open, exp, del);
+      li.append(info, actions);
+      return li;
+    }),
+  );
+}
+
+/** Saves under a name and makes it the open project. */
+function saveAs(name: string): void {
+  if (!input) return;
+  try {
+    const saved = saveProject(localStorage, { name, input, options: { ...modelOptions(), unit: unitSelect.value }, settings });
+    current = { ...saved, snapshot: snapshot() };
+    setSaveStatus(null);
+  } catch (e) {
+    setSaveStatus((e as Error).message, true);
+    showError((e as Error).message);
+  }
+  renderSaved();
+  renderProjectBar();
+}
+
+function save(): void {
+  if (current) saveAs(current.name);
+  else void promptSaveAs();
+}
+
+async function promptSaveAs(): Promise<void> {
+  if (!input) return;
+  const suggested = current?.name ?? model?.name.replace(/_/g, ' ') ?? '';
+  let name = suggested;
+  for (;;) {
+    const r = await showDialog({
+      title: current ? 'Save as a new project' : 'Save project',
+      message: 'The model, its size and all settings are saved in this browser.',
+      input: { value: name, label: 'Project name' },
+      buttons: [
+        { value: 'cancel', label: 'Cancel', kind: 'plain' },
+        { value: 'save', label: 'Save', kind: 'primary' },
+      ],
+      defaultValue: 'save',
+    });
+    if (r.value !== 'save' || !r.text) return;
+    name = r.text;
+    const taken = listProjects(localStorage).find((p) => p.name.toLowerCase() === name.toLowerCase());
+    if (!taken || taken.id === current?.id) break;
+    const c = await showDialog({
+      title: `"${taken.name}" already exists`,
+      message: `Saving under this name will replace the saved project "${taken.name}". This can't be undone.`,
+      buttons: [
+        { value: 'rename', label: 'Choose another name', kind: 'plain' },
+        { value: 'replace', label: 'Replace it', kind: 'danger' },
+      ],
+      defaultValue: 'rename',
+    });
+    if (c.value === 'replace') break;
+    if (c.value === null) return;
+    name = freeName(localStorage, taken.name);
+  }
+  saveAs(name);
+}
+
+$('project-save').addEventListener('click', save);
+$('project-save-as').addEventListener('click', () => void promptSaveAs());
+$('project-close').addEventListener('click', async () => {
+  if (!(await confirmDiscard())) return;
+  current = null;
+  window.removeEventListener('beforeunload', warnUnsaved);
+  location.href = location.pathname; // back to the empty page; settings are kept
+});
+document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+    e.preventDefault();
+    if (input && !document.querySelector('dialog[open]')) save();
+  }
+});
+function warnUnsaved(e: BeforeUnloadEvent): void {
+  if (isDirty()) e.preventDefault();
+}
+window.addEventListener('beforeunload', warnUnsaved);
+
+/** Adds an exported project file to the saved projects and opens it. */
+async function importFile(file: File): Promise<void> {
+  if (!(await confirmDiscard())) return;
+  try {
+    const text = await file.text();
+    let name = projectFileName(text) ?? undefined;
+    const existing = name && listProjects(localStorage).find((p) => p.name.toLowerCase() === name!.trim().toLowerCase());
+    if (existing) {
+      // Same name as a saved project: rename it, or overwrite on purpose.
+      const r = await showDialog({
+        title: `"${existing.name}" is already saved`,
+        message: `You already have a saved project called "${existing.name}". Importing it under the same name will overwrite that project. Give the import a new name to keep both.`,
+        input: { value: freeName(localStorage, existing.name), label: 'Import as' },
+        buttons: [
+          { value: 'cancel', label: 'Cancel', kind: 'plain' },
+          { value: 'overwrite', label: 'Overwrite', kind: 'danger' },
+          { value: 'rename', label: 'Import as new', kind: 'primary' },
+        ],
+        defaultValue: 'rename',
+      });
+      if (r.value === 'overwrite') name = existing.name;
+      else if (r.value === 'rename' && r.text) name = r.text;
+      else return;
+    }
+    const saved = importProject(localStorage, text, name);
+    await openSaved(saved.id, true);
+    setSaveStatus(`Imported "${saved.name}".`);
+  } catch (err) {
+    setSaveStatus((err as Error).message, true);
+    showError((err as Error).message);
+    renderSaved();
+  }
+}
+
+$<HTMLInputElement>('import-input').addEventListener('change', async (e) => {
+  const inputEl = e.target as HTMLInputElement;
+  const file = inputEl.files?.[0];
+  inputEl.value = ''; // so the same file can be picked again
+  if (file) await importFile(file);
+});
+
+async function openSaved(id: string, confirmed = false): Promise<void> {
+  if (!confirmed && !(await confirmDiscard())) return;
+  try {
+    const p = loadProject(localStorage, id);
+    showError(null);
+    input = p.input;
+    settings = p.settings;
+    saveSettings();
+    showSettings();
+    unitSelect.value = p.options.unit;
+    upAxisSelect.value = p.options.upAxis;
+    targetSizeInput.value = p.options.targetSizeMm ? String(p.options.targetSizeMm) : '';
+    flatTolInput.value = String(p.options.flatnessToleranceMm);
+    current = { id, name: p.name, savedAt: p.savedAt, snapshot: snapshot() };
+    setSaveStatus(null);
+    await rebuild(true);
+  } catch (e) {
+    setSaveStatus((e as Error).message, true);
+  }
+  renderSaved();
 }
 
 async function loadFiles(files: File[]): Promise<void> {
+  const isProjectFile = files.length > 0 && files.every((f) => f.name.toLowerCase().endsWith('.sgproject.json'));
+  if (!isProjectFile && !(await confirmDiscard())) return;
+  // A project exported from this tool (rather than a model): import it.
+  const exported = files.find((f) => f.name.toLowerCase().endsWith('.sgproject.json'));
+  if (exported && !files.some((f) => f.name.toLowerCase().endsWith('.obj'))) {
+    showError(null);
+    await importFile(exported);
+    return;
+  }
   try {
     const picked = await pickFiles(files);
     await load({
@@ -184,6 +440,7 @@ async function loadFiles(files: File[]): Promise<void> {
 }
 
 async function loadExample(name: string): Promise<void> {
+  if (!(await confirmDiscard())) return;
   try {
     const base = `${import.meta.env.BASE_URL}examples/${name}/`;
     const fetchText = async (file: string) => {
@@ -523,3 +780,5 @@ flatTolInput.addEventListener('change', () => rebuild(false));
   });
   $('sidebar').addEventListener('scroll', () => current && hide(current));
 }
+
+renderSaved();

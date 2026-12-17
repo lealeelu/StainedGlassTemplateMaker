@@ -14,7 +14,7 @@
 
       <section id="drop-zone" tabindex="0">
         <p><strong>Drop your model here</strong></p>
-        <p class="hint">The folder from the Blender add-on, or an .obj file (with its .mtl for colors)</p>
+        <p class="hint">The folder from the Blender add-on, an .obj file (with its .mtl for colors), or a saved project file (.sgproject.json)</p>
         <div class="buttons">
           <label class="button">Choose files<input id="file-input" type="file" multiple accept=".obj,.mtl,.json" hidden /></label>
           <label class="button">Choose folder<input id="folder-input" type="file" webkitdirectory hidden /></label>
@@ -28,6 +28,16 @@
       </section>
 
       <p id="error" role="alert" hidden></p>
+
+      <details class="fold" data-fold="saved" open>
+        <summary><h2>Saved projects</h2></summary>
+        <p id="save-status" class="hint" hidden></p>
+        <ul id="saved-list"></ul>
+        <p id="saved-empty" class="hint">Nothing saved yet. Saved projects stay in this browser on this computer.</p>
+        <p class="hint">
+          <label class="link-like" data-tip="Opens a project file exported from this tool (.sgproject.json), adds it to your saved projects and loads it.">Import a project file…<input id="import-input" type="file" accept=".json,application/json" hidden /></label>
+        </p>
+      </details>
 
       <div id="model-ui" hidden>
         <details class="fold" data-fold="model" open>
@@ -138,6 +148,14 @@
     </aside>
 
     <main>
+      <div id="project-bar" hidden>
+        <span id="project-name"></span>
+        <span id="project-state" class="hint"></span>
+        <span class="spacer"></span>
+        <button id="project-save" class="button" title="Save changes to this project (Ctrl+S)">Save</button>
+        <button id="project-save-as" class="button secondary" title="Save as a new project under another name">Save as…</button>
+        <button id="project-close" class="button secondary" title="Close this model">Close</button>
+      </div>
       <nav id="tabs" role="tablist" hidden>
         <button role="tab" data-tab="model" aria-selected="true">3D model</button>
         <button role="tab" data-tab="pattern">Pattern</button>
