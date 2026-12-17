@@ -174,6 +174,19 @@ export function buildShadeMold(
           for (const h of [-RIB_ROOT, H]) pts.push(add(add(e, scale(side, w)), scale(up, h)));
       solids.push(keep(Manifold.hull(pts)));
     }
+    // Round posts where three or more pieces meet, so the ribs join cleanly at the corner.
+    for (const [v, fs] of facesAt) {
+      if (skirt.has(v)) continue; // rim corners are covered by the rim wall
+      const pieces = new Set(fs.map((f) => pieceOfFace.get(f)));
+      if (pieces.size < 3) continue;
+      const up = normalize(fs.reduce<Vec3>((acc, f) => add(acc, normal.get(f)!), [0, 0, 0]));
+      const side = normalize(cross(up, Math.abs(up[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0]));
+      const fwd = cross(up, side);
+      const base = add(Q.get(v)!, scale(up, -RIB_ROOT));
+      const post = keep(Manifold.cylinder(H + RIB_ROOT, rib / 2 + 0.05, rib / 2 + 0.05, 16));
+      solids.push(keep(post.transform([...side, 0, ...fwd, 0, ...up, 0, ...base, 1] as Mat4)));
+    }
+
     // Rim walls: from just inside the cells' edge out to the skirt's edge.
     const inset = Math.max(0, s.foilGapMm / 2 - s.clearanceMm);
     for (const { a, b, f } of boundary) {

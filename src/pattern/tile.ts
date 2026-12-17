@@ -17,6 +17,9 @@ export interface PageGeometry {
   overlap: number;
 }
 
+/** Width of the strip on the right of every page for the vertical scale bar. */
+export const SIDE_BAR = 7;
+
 export function pageGeometry(paper: PaperSize, landscape = false): PageGeometry {
   const size = PAPER[paper];
   const width = landscape ? size.height : size.width;
@@ -33,7 +36,8 @@ export function pageGeometry(paper: PaperSize, landscape = false): PageGeometry 
     footer,
     contentX: margin,
     contentY: margin + header,
-    contentW: width - 2 * margin,
+    // A strip down the right side holds the vertical 100 mm check bar.
+    contentW: width - 2 * margin - SIDE_BAR,
     contentH: height - 2 * margin - header - footer,
     overlap: 10,
   };

@@ -564,3 +564,12 @@ p.reset {
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
   pointer-events: none;
 }
+
+.print-warning {
+  margin: 0;
+  padding: 8px 20px;
+  background: #fff4e5;
+  border-bottom: 1px solid #f0d9b5;
+  color: #6b3d0e;
+  font-size: 13px;
+}

@@ -135,7 +135,16 @@ function footer(doc: jsPDF, g: PageGeometry, extra: string) {
     if (tall) text(doc, String(mm), x0 + mm, y + 3.6, 1.8, { anchor: 'middle' });
   }
   text(doc, 'mm', x0 + 104, y + 0.8, 1.8);
-  text(doc, 'Print at 100% (Actual size). This bar must measure 100 mm.', x0 + 116, y - 1.2, 1.7, { color: MUTED });
+  // A matching vertical bar up the right side: together they check the scale both ways.
+  const x = g.width - g.margin - 2;
+  const yb = y;
+  doc.line(x, yb, x, yb - 100);
+  for (let mm = 0; mm <= 100; mm += 10) {
+    const tall = mm % 50 === 0;
+    doc.line(x, yb - mm, x - (tall ? 3 : 1.8), yb - mm);
+    if (tall && mm > 0) text(doc, String(mm), x - 3.6, yb - mm + 0.7, 1.8, { anchor: 'end' });
+  }
+  text(doc, 'Print at 100% (Actual size). Both bars must measure 100 mm.', x0 + 116, y - 1.2, 1.7, { color: MUTED });
   if (extra) text(doc, extra, x0 + 116, y + 2.6, 1.7, { color: MUTED });
 }
 
