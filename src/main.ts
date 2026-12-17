@@ -33,7 +33,17 @@ const bedInput = $<HTMLInputElement>('bed-size');
 for (const [key, u] of Object.entries(UNITS)) unitSelect.add(new Option(u.label, key));
 unitSelect.value = DEFAULT_UNIT;
 const paperSelect = document.querySelector<HTMLSelectElement>('[data-setting="paper"]')!;
-for (const [key, p] of Object.entries(PAPER)) paperSelect.add(new Option(p.label, key));
+{
+  // Common sizes first, then the rest (large sizes are for plotters and print shops).
+  const group = (label: string, common: boolean) => {
+    const g = document.createElement('optgroup');
+    g.label = label;
+    for (const [key, p] of Object.entries(PAPER)) if (!!p.common === common) g.append(new Option(p.label, key));
+    paperSelect.append(g);
+  };
+  group('Most common', true);
+  group('More sizes', false);
+}
 
 const viewer = new Viewer($('viewport'));
 let moldViewer: MoldViewer | null = null; // created when the Mold tab is first shown
@@ -210,7 +220,25 @@ async function confirmDiscard(): Promise<boolean> {
   return value === 'discard';
 }
 
+const AUTOSAVE_KEY = 'sg-autosave-v1';
+let autosaving = false;
+const autosaveBox = $<HTMLInputElement>('autosave');
+autosaveBox.checked = localStorage.getItem(AUTOSAVE_KEY) !== 'off'; // on unless turned off
+autosaveBox.addEventListener('change', () => {
+  localStorage.setItem(AUTOSAVE_KEY, autosaveBox.checked ? 'on' : 'off');
+  renderProjectBar();
+});
+
 function renderProjectBar(): void {
+  // Autosave: write changes straight back to the open project.
+  if (autosaveBox.checked && current && input && isDirty() && !autosaving) {
+    autosaving = true; // a failed save (storage full) must not retry in a loop
+    try {
+      saveAs(current.name);
+    } finally {
+      autosaving = false;
+    }
+  }
   const bar = $('project-bar');
   bar.hidden = !input;
   const dirty = isDirty();

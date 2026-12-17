@@ -14,7 +14,7 @@ import { buildPatternPdf } from '../src/pattern/pdf';
 import { drawingToSvg } from '../src/pattern/svg';
 import { bestGeometry, pageGeometry, tile } from '../src/pattern/tile';
 import { buildMold, buildProject, patternDocument } from '../src/project';
-import { DEFAULT_SETTINGS, type GlassSettings } from '../src/settings';
+import { DEFAULT_SETTINGS, PAPER, type GlassSettings, type PaperSize } from '../src/settings';
 
 /** Set SG_OUT to a folder to also write the PDFs and STLs there for a visual check. */
 const OUT = process.env.SG_OUT;
@@ -191,6 +191,27 @@ describe('pattern', () => {
     expect(bestGeometry('letter', sheet).landscape).toBe(true);
     save('flat_panel-pattern.pdf', pdf.output('arraybuffer'));
     save('flat_panel-pattern.svg', drawingToSvg(sheet, tile(sheet, pageGeometry('letter'), '').pages));
+  });
+
+  it('makes the PDF at every paper size, and big sheets need fewer pages', () => {
+    const pages: Record<string, number> = {};
+    for (const paper of Object.keys(PAPER) as PaperSize[]) {
+      const pdf = buildPatternPdf(patternDocument(buildProject(wasm, example('flat_panel'), s({ paper }))));
+      pages[paper] = pdf.getNumberOfPages();
+      // Every page is the chosen paper, either way round.
+      for (let i = 1; i <= pdf.getNumberOfPages(); i++) {
+        pdf.setPage(i);
+        const w = pdf.internal.pageSize.getWidth();
+        const h = pdf.internal.pageSize.getHeight();
+        const sizes = [Math.min(w, h), Math.max(w, h)];
+        expect(sizes[0]).toBeCloseTo(Math.min(PAPER[paper].width, PAPER[paper].height), 0);
+        expect(sizes[1]).toBeCloseTo(Math.max(PAPER[paper].width, PAPER[paper].height), 0);
+      }
+    }
+    // The 210 × 260 mm sheet fits whole on A3 and larger: cover + 1 page per section.
+    expect(pages.a3).toBe(3);
+    expect(pages.a0).toBe(3);
+    expect(pages.a5!).toBeGreaterThan(pages.letter!);
   });
 
   it('lampshade: cut pieces packed onto pages', () => {
