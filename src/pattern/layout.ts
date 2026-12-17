@@ -5,7 +5,7 @@ import type { CutPiece } from './cutPieces';
 import { hex, type Drawing, type Item } from './drawing';
 
 const MARGIN = 5;
-const INK = '#1d1d1b';
+export const INK = '#1d1d1b';
 
 /** Label size (cap height, mm) that fits the room around the label point. */
 export function labelSize(room: number, chars: number): number {
@@ -14,7 +14,7 @@ export function labelSize(room: number, chars: number): number {
   return Math.max(2.2, Math.min(7, fit));
 }
 
-function tint(p: Piece, s: GlassSettings): string | undefined {
+export function tint(p: Piece, s: GlassSettings): string | undefined {
   return s.patternFill === 'tint' ? hex(p.color, 0.6) : undefined;
 }
 
@@ -83,12 +83,6 @@ export function packedDrawings(cut: CutPiece[], s: GlassSettings, sheetW: number
         a.c.piece.index - b.c.piece.index,
     );
 
-  const sheets: Drawing[] = [];
-  let sheet: Drawing | null = null;
-  let x = 0;
-  let y = 0;
-  let shelf = 0;
-
   const place = (d: Drawing, it: (typeof items)[number], ox: number, oy: number) => {
     // Piece coords (v up) → sheet coords (y down), top-left of its box at (ox, oy).
     const toPaper = ([u, v]: Vec2): Vec2 => [u - it.b.minX + ox, it.b.maxY - v + oy];
@@ -111,28 +105,53 @@ export function packedDrawings(cut: CutPiece[], s: GlassSettings, sheetW: number
     });
   };
 
-  for (const it of items) {
-    if (it.w > sheetW || it.h > sheetH) {
-      const big: Drawing = { width: it.w + 2 * MARGIN, height: it.h + 2 * MARGIN, items: [] };
-      place(big, it, MARGIN, MARGIN);
+  return shelfPack(
+    items.map((it) => ({ w: it.w, h: it.h, draw: (d: Drawing, ox: number, oy: number) => place(d, it, ox, oy) })),
+    sheetW,
+    sheetH,
+    GAP,
+  );
+}
+
+/** Something to put on a sheet: its size, and how to draw it with its top-left corner at (ox, oy). */
+export interface Block {
+  w: number;
+  h: number;
+  draw: (d: Drawing, ox: number, oy: number) => void;
+}
+
+/**
+ * Packs blocks onto sheets in rows ("shelves"), in the given order. A block larger than a sheet
+ * gets a sheet of its own, with a margin (it is printed in tiles).
+ */
+export function shelfPack(blocks: Block[], sheetW: number, sheetH: number, gap: number): Drawing[] {
+  const sheets: Drawing[] = [];
+  let sheet: Drawing | null = null;
+  let x = 0;
+  let y = 0;
+  let shelf = 0;
+  for (const b of blocks) {
+    if (b.w > sheetW || b.h > sheetH) {
+      const big: Drawing = { width: b.w + 2 * MARGIN, height: b.h + 2 * MARGIN, items: [] };
+      b.draw(big, MARGIN, MARGIN);
       sheets.push(big);
       continue;
     }
-    if (sheet && x + it.w > sheetW) {
+    if (sheet && x + b.w > sheetW) {
       x = 0;
-      y += shelf + GAP;
+      y += shelf + gap;
       shelf = 0;
     }
-    if (!sheet || y + it.h > sheetH) {
+    if (!sheet || y + b.h > sheetH) {
       sheet = { width: sheetW, height: sheetH, items: [] };
       sheets.push(sheet);
       x = 0;
       y = 0;
       shelf = 0;
     }
-    place(sheet, it, x, y);
-    x += it.w + GAP;
-    shelf = Math.max(shelf, it.h);
+    b.draw(sheet, x, y);
+    x += b.w + gap;
+    shelf = Math.max(shelf, b.h);
   }
   return sheets;
 }

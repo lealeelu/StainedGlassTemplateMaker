@@ -3,17 +3,10 @@ import type { Vec2 } from '../geom/polygon';
 import type { CutPiece } from '../pattern/cutPieces';
 import type { PieceSet } from '../pieces/pieces';
 import { MIN_PRINTABLE_RIB_MM, ribWidth, type GlassSettings } from '../settings';
+import { toMoldMesh, type MoldMesh } from './mesh';
 import { textSize, textStrokes } from './strokeFont';
 
-/** A triangle mesh ready for preview and STL export. Z is up; the mold sits on Z = 0. */
-export interface MoldMesh {
-  positions: Float32Array;
-  indices: Uint32Array;
-  /** Overall size in mm (x, y, z). */
-  size: [number, number, number];
-  volumeMm3: number;
-  warnings: string[];
-}
+export type { MoldMesh } from './mesh';
 
 /** Width of the engraved letter strokes: two lines of a 0.4 mm nozzle. */
 export const ENGRAVE_STROKE_MM = 0.8;
@@ -83,11 +76,10 @@ export function buildFlatMold(wasm: ManifoldToplevel, set: PieceSet, cut: CutPie
     const base = keep(outer.extrude(s.baseThicknessMm));
     const engraving = keep(keep(labels.extrude(depth + 0.2)).translate([0, 0, s.baseThicknessMm - depth]));
     const ribs = keep(keep(walls.extrude(s.ribHeightMm + 0.01)).translate([0, 0, s.baseThicknessMm - 0.01]));
-    let mold: Manifold = keep(Manifold.union(keep(Manifold.difference(base, engraving)), ribs));
+    const mold: Manifold = keep(Manifold.union(keep(Manifold.difference(base, engraving)), ribs));
 
     // Put the mold's corner at the origin, as slicers expect.
     const b = mold.boundingBox();
-    mold = keep(mold.translate([-b.min[0], -b.min[1], -b.min[2]]));
     const size: [number, number, number] = [b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]];
 
     const [bx, by, bz] = s.bedMm;
@@ -101,14 +93,7 @@ export function buildFlatMold(wasm: ManifoldToplevel, set: PieceSet, cut: CutPie
     const status = mold.status();
     if (status !== 'NoError') throw new Error(`Building the mold failed (${status}).`);
 
-    const mesh = mold.getMesh();
-    const positions = new Float32Array(mesh.numVert * 3);
-    for (let i = 0; i < mesh.numVert; i++) {
-      positions[i * 3] = mesh.vertProperties[i * mesh.numProp]!;
-      positions[i * 3 + 1] = mesh.vertProperties[i * mesh.numProp + 1]!;
-      positions[i * 3 + 2] = mesh.vertProperties[i * mesh.numProp + 2]!;
-    }
-    return { positions, indices: new Uint32Array(mesh.triVerts), size, volumeMm3: mold.volume(), warnings };
+    return toMoldMesh(mold, warnings);
   } finally {
     for (const t of trash) t.delete();
   }
@@ -124,7 +109,7 @@ export function fitLabelHeight(label: string, room: number): number | null {
 }
 
 /** Thickens polylines into a 2D shape: a rectangle per segment and a round dot at every corner. */
-function strokeShape(
+export function strokeShape(
   wasm: ManifoldToplevel,
   lines: Vec2[][],
   width: number,

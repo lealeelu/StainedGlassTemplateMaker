@@ -6,7 +6,8 @@ import { parseProject } from './io/project';
 import { DEFAULT_UNIT, UNITS, formatMm, isLengthUnit, type LengthUnit } from './io/units';
 import type { ModelCheck } from './mesh/checks';
 import { buildModel, type Model, type ModelInput } from './model';
-import type { MoldMesh } from './mold/flatMold';
+import type { Mold } from './mold/mesh';
+import { zip } from './io/zip';
 import { toBinaryStl } from './mold/stl';
 import { hex } from './pattern/drawing';
 import { buildPatternPdf, displayName } from './pattern/pdf';
@@ -42,7 +43,7 @@ let settings: GlassSettings = loadSettings();
 let input: ModelInput | null = null;
 let model: Model | null = null;
 let project: GlassProject | null = null;
-let mold: MoldMesh | Error | null = null;
+let mold: Mold | Error | null = null;
 let activeTab = 'model';
 let activeCheck: string | null = null;
 const wasmReady: Promise<ManifoldToplevel> = loadManifold();
@@ -315,16 +316,11 @@ async function renderMold(p: GlassProject): Promise<void> {
   const button = $<HTMLButtonElement>('download-stl');
   const warnings = $('mold-warnings');
   moldViewer ??= new MoldViewer($('mold-viewport'));
-  if (!p.set.flat) {
+  if (!mold) {
     moldViewer.setMold(null);
-    message.textContent = 'Molds for 3D shapes such as lampshades come in the next version. For now, molds are made for flat panels.';
-    message.hidden = false;
-    button.disabled = true;
     warnings.replaceChildren();
     $('mold-summary').textContent = '';
-    return;
-  }
-  if (!mold) {
+    button.disabled = true;
     message.textContent = 'Building the mold…';
     message.hidden = false;
     await new Promise((r) => setTimeout(r, 20)); // let the message paint
@@ -340,15 +336,25 @@ async function renderMold(p: GlassProject): Promise<void> {
     message.textContent = mold.message;
     message.hidden = false;
     button.disabled = true;
+    warnings.replaceChildren();
+    $('mold-summary').textContent = '';
     return;
   }
   message.hidden = true;
   button.disabled = false;
-  moldViewer.setMold(mold);
-  const [x, y, z] = mold.size;
+  moldViewer.setMold(mold.preview);
   const grams = (mold.volumeMm3 / 1000) * 1.24; // PLA
-  $('mold-summary').textContent = `${round(x, 1)} × ${round(y, 1)} × ${round(z, 1)} mm · about ${Math.round(grams)} g of PLA`;
-  warnings.replaceChildren(...mold.warnings.map((w) => el('li', w)));
+  const dims = (m: { size: [number, number, number] }) => m.size.map((v) => round(v, 0)).join(' × ') + ' mm';
+  if (mold.parts.length === 1) {
+    button.textContent = 'Download mold (STL)';
+    $('mold-summary').textContent = `${dims(mold.parts[0]!.mesh)} · about ${Math.round(grams)} g of PLA`;
+  } else {
+    button.textContent = `Download mold (${mold.parts.length} STL files in a ZIP)`;
+    $('mold-summary').textContent = `${mold.parts.length} parts, largest ${dims(
+      mold.parts.reduce((a, b) => (a.mesh.size[0] * a.mesh.size[1] >= b.mesh.size[0] * b.mesh.size[1] ? a : b)).mesh,
+    )} · about ${Math.round(grams)} g of PLA in all`;
+  }
+  warnings.replaceChildren(...mold.warnings.map((w) => el('li', w)), ...mold.notes.map((n) => el('li', n, 'note')));
 }
 
 function renderCutList(p: GlassProject): void {
@@ -395,7 +401,16 @@ $('download-pdf').addEventListener('click', () => {
 
 $('download-stl').addEventListener('click', () => {
   if (!project || !mold || mold instanceof Error) return;
-  download(`${project.model.name}-mold.stl`, toBinaryStl(mold, project.model.name), 'model/stl');
+  const name = project.model.name;
+  if (mold.parts.length === 1) {
+    download(`${name}-mold.stl`, toBinaryStl(mold.parts[0]!.mesh, name), 'model/stl');
+    return;
+  }
+  const files = mold.parts.map((part, i) => ({
+    name: `${name}-mold-part${i + 1}-${part.name.replace(/^Part \d+ \((.*)\)$/, '$1').replace(/[^A-Za-z0-9]+/g, '_')}.stl`,
+    data: toBinaryStl(part.mesh, `${name} ${part.name}`),
+  }));
+  download(`${name}-mold.zip`, zip(files), 'application/zip');
 });
 
 $('download-csv').addEventListener('click', () => {

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { Model } from '../model';
 import type { Vec3 } from '../mesh/types';
+import { disposeTree, makeFloor, ViewportAids } from './viewportAids';
 
 const LEAD_COLOR = 0x3a3a3a;
 const HIGHLIGHT_COLOR = new THREE.Color(0xff2d55);
@@ -14,7 +15,8 @@ export class Viewer {
   private camera = new THREE.PerspectiveCamera(40, 1, 1, 100000);
   private controls: OrbitControls;
   private content = new THREE.Group();
-  private grid: THREE.GridHelper | null = null;
+  private grid: THREE.Group | null = null;
+  private aids: ViewportAids;
   private model: Model | null = null;
   private highlighted = new Set<number>();
   private resizeObserver: ResizeObserver;
@@ -34,6 +36,13 @@ export class Viewer {
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
     this.controls.addEventListener('change', () => this.render());
+    this.aids = new ViewportAids(container, {
+      camera: this.camera,
+      controls: this.controls,
+      up: 'y',
+      home: () => this.frame(),
+      render: () => this.render(),
+    });
 
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(container);
@@ -58,21 +67,25 @@ export class Viewer {
     disposeChildren(this.content);
     if (this.grid) {
       this.scene.remove(this.grid);
-      this.grid.geometry.dispose();
+      disposeTree(this.grid);
       this.grid = null;
     }
     const model = this.model;
-    if (!model) return;
+    if (!model) {
+      this.aids.setLegend(null);
+      return;
+    }
 
     this.content.add(this.buildFaces(model), this.buildLeadLines(model));
 
-    // Floor grid with 10 mm squares, sitting under the model.
+    // Floor grid on real coordinates, under the model. Its X and Y are Blender's: world X and -Z.
     const { min, max } = model.bounds;
-    const span = Math.max(max[0] - min[0], max[2] - min[2]) * 1.5;
-    const size = Math.max(100, Math.ceil(span / 100) * 100);
-    this.grid = new THREE.GridHelper(size, size / 10, 0xb9b2a2, 0xddd7c9);
+    const floor = makeFloor(min[0], max[0], -max[2], -min[2]);
+    this.grid = floor.group;
+    const span = Math.max(max[0] - min[0], max[2] - min[2]);
     // Far enough below the model that a flat panel lying on it doesn't flicker through.
-    this.grid.position.set((min[0] + max[0]) / 2, min[1] - Math.max(0.5, span * 0.004), (min[2] + max[2]) / 2);
+    this.grid.position.y = min[1] - Math.max(0.5, span * 0.006);
+    this.aids.setLegend(floor.legend);
     this.scene.add(this.grid);
     this.render();
   }

@@ -25,6 +25,8 @@ export interface Piece {
   frame: Frame;
   /** Outline in mm, counter-clockwise, in `frame` (or in the shared frame for a flat model). */
   outline: Ring;
+  /** Mesh vertex of each outline corner, in the same order as `outline`. */
+  loop: number[];
   /** Holes inside the piece. Glass can't be cut with a hole, so these are reported as problems. */
   holes: Ring[];
   area: number;
@@ -159,11 +161,16 @@ export function buildPieces(model: Model, opts: PieceOptions): PieceSet {
     const firstFace = faces[0]!;
     const normal = normalAverage(faces.map((f) => [faceGeo[f]!.normal, faceGeo[f]!.area]));
     const frame = sharedFrame ?? frameFor(normal, mesh.positions[mesh.faces[firstFace]!.verts[0]!]!);
-    const rings2d = loops.map((loop) => loop.map((v) => toFrame(frame, mesh.positions[v]!)));
-    rings2d.sort((a, b) => Math.abs(signedArea(b)) - Math.abs(signedArea(a)));
-    let outline = rings2d[0] ?? [];
-    if (signedArea(outline) < 0) outline = [...outline].reverse(); // shouldn't happen with consistent winding
-    const holes = rings2d.slice(1);
+    const rings2d = loops.map((loop) => ({ loop, ring: loop.map((v) => toFrame(frame, mesh.positions[v]!)) }));
+    rings2d.sort((a, b) => Math.abs(signedArea(b.ring)) - Math.abs(signedArea(a.ring)));
+    let outline = rings2d[0]?.ring ?? [];
+    let outlineLoop = rings2d[0]?.loop ?? [];
+    if (signedArea(outline) < 0) {
+      // Shouldn't happen with consistent winding.
+      outline = [...outline].reverse();
+      outlineLoop = [...outlineLoop].reverse();
+    }
+    const holes = rings2d.slice(1).map((r) => r.ring);
     const material = mesh.faces[firstFace]!.material;
     const mat = model.materials.find((m) => m.name === material);
     const lp = labelPoint(outline);
@@ -175,6 +182,7 @@ export function buildPieces(model: Model, opts: PieceOptions): PieceSet {
       color: mat ? mat.color : GRAY,
       frame,
       outline,
+      loop: outlineLoop,
       holes,
       area: Math.abs(signedArea(outline)) - holes.reduce((s, h) => s + Math.abs(signedArea(h)), 0),
       perimeter: perimeter(outline) + holes.reduce((s, h) => s + perimeter(h), 0),
@@ -253,7 +261,7 @@ function dropStraightCorners(loop: number[], model: Model): number[] {
 
 /**
  * Labels pieces A1, A2, … in reading order: top to bottom, then left to right.
- * (Lampshade panels get their own letters in Phase 2.)
+ * Lampshades are relabeled by column afterwards (see shade/shade.ts).
  */
 function assignLabels(pieces: Piece[], model: Model, flat: boolean): void {
   const BAND = 5; // mm: pieces whose tops are this close count as one row

@@ -188,3 +188,43 @@ export function ringCentroid(ring: Ring): Vec2 {
   }
   return [cx / (6 * a), cy / (6 * a)];
 }
+
+/**
+ * Splits a simple polygon (either winding) into triangles by ear clipping. Returns index triples
+ * in the ring's own winding order.
+ */
+export function triangulate(ring: Ring): [number, number, number][] {
+  const n = ring.length;
+  if (n < 3) return [];
+  const ccw = signedArea(ring) >= 0;
+  const idx = [...Array(n).keys()];
+  if (!ccw) idx.reverse();
+  const tris: [number, number, number][] = [];
+  const cross2 = (a: Vec2, b: Vec2, c: Vec2) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  const inside = (p: Vec2, a: Vec2, b: Vec2, c: Vec2) =>
+    cross2(a, b, p) >= -1e-12 && cross2(b, c, p) >= -1e-12 && cross2(c, a, p) >= -1e-12;
+  let guard = 0;
+  while (idx.length > 3 && guard++ < n * n) {
+    let clipped = false;
+    for (let i = 0; i < idx.length; i++) {
+      const ia = idx[(i - 1 + idx.length) % idx.length]!;
+      const ib = idx[i]!;
+      const ic = idx[(i + 1) % idx.length]!;
+      const a = ring[ia]!;
+      const b = ring[ib]!;
+      const c = ring[ic]!;
+      if (cross2(a, b, c) <= 1e-12) continue; // reflex or straight
+      const blocked = idx.some(
+        (j) => j !== ia && j !== ib && j !== ic && inside(ring[j]!, a, b, c),
+      );
+      if (blocked) continue;
+      tris.push([ia, ib, ic]);
+      idx.splice(i, 1);
+      clipped = true;
+      break;
+    }
+    if (!clipped) break; // degenerate: fall back to a fan for the rest
+  }
+  for (let i = 1; i + 1 < idx.length; i++) tris.push([idx[0]!, idx[i]!, idx[i + 1]!]);
+  return ccw ? tris : tris.map(([a, b, c]) => [c, b, a]);
+}

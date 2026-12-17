@@ -2,13 +2,15 @@
 
 Turns a 3D model into what you need to build it in stained glass: a 1:1 paper pattern, a 3D-printable mold with ribs between the pieces, and a cut list. See [PLAN.md](PLAN.md) for the full plan and roadmap.
 
-**Status:** Phase 1. Load a model and get:
-- a **pattern PDF**: cover page with a scale check and the cut list, the full-size pattern, and cut pieces shrunk by half the foil gap, tiled across Letter or A4 pages
-- a **3D-printable mold** (STL) for flat panels: ribs between the pieces and each label engraved in its cell
+**Status:** Phase 2 (lampshades) in progress. Load a model and get:
+- a **pattern PDF**: cover page with a scale check and the cut list, then the full-size pattern. Flat panels get the panel in place plus cut pieces shrunk by half the foil gap. Lampshades get each column unrolled into a strip, plus the cut pieces grouped by color. Everything is tiled across Letter or A4 pages.
+- a **3D-printable mold** (STL): for flat panels, a plate with ribs between the pieces; for lampshades, the inside form as a shell with ribs, split into parts with dowel holes if it's bigger than your printer. Each label is engraved in its cell.
 - a **cut list**: glass per color, copper foil and solder (also as CSV)
 - checks for pieces that are hard to cut: too narrow, sharp corners, deep inside corners, holes
 
-Lampshade molds and the simplification slider come in Phase 2.
+Lampshade pieces are labeled by column and row: A1 is the top piece of column A, which faces front (Blender's -Y); B is to its right. The model is taken as the inside surface of the glass, which is the mold's form.
+
+The simplification slider is shown in the settings marked **(experimental)** but does nothing yet.
 
 ## Web page
 
@@ -55,12 +57,13 @@ Each export writes `<folder>/<name>/<name>.obj`, `.mtl` and `.sg.json`. The mode
 
 ```
 src/            web page (TypeScript, three.js)
-  io/           OBJ, MTL and project-file readers, units
+  io/           OBJ, MTL and project-file readers, units, ZIP writer
   mesh/         half-edge mesh, face geometry, checks
   geom/         2D polygon helpers, manifold-3d loader
   pieces/       faces → labeled, flattened glass pieces; piece checks
   pattern/      cut pieces, layouts, page tiling, SVG and PDF output
-  mold/         flat mold, stroke font for engraving, STL writer
+  mold/         flat and lampshade molds, stroke font for engraving, STL writer
+  shade/        lampshade detection: axis, columns and rows
   bom/          cut list
   viewer/       3D previews of the model and the mold
 blender_addon/  the Blender add-on and its headless tests

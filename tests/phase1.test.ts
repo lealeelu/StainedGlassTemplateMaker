@@ -195,8 +195,9 @@ describe('pattern', () => {
 
   it('lampshade: cut pieces packed onto pages', () => {
     const p = buildProject(wasm, example('bell_shade'), s({ paper: 'a4' }));
-    expect(p.sections).toHaveLength(1);
-    const sheets = p.sections[0]!.sheets;
+    // Strips first (Phase 2), then the cut pieces.
+    expect(p.sections.map((x) => x.title)).toEqual(['Strips', 'Cut pieces']);
+    const sheets = p.sections[1]!.sheets;
     const g = pageGeometry('a4');
     expect(sheets.every((d) => d.width <= g.contentW && d.height <= g.contentH)).toBe(true);
     const labels = sheets.flatMap((d) => d.items.filter((i) => i.kind === 'text'));
@@ -214,7 +215,9 @@ describe('mold', () => {
 
   it('flat panel mold: base, ribs and border, sized to the panel', () => {
     const p = buildProject(wasm, example('flat_panel'), s());
-    const mold = buildMold(wasm, p);
+    const whole = buildMold(wasm, p);
+    expect(whole.parts).toHaveLength(1);
+    const mold = whole.parts[0]!.mesh;
     const t = s();
     // Panel plus the border on each side; base plus ribs tall.
     expect(mold.size[0]).toBeCloseTo(200 + 2 * t.borderWidthMm, 1);
@@ -246,7 +249,12 @@ describe('mold', () => {
     expect(w).toMatch(/bigger than your printer bed/);
   });
 
-  it('refuses 3D models for now', () => {
-    expect(() => buildMold(wasm, buildProject(wasm, example('cone_shade'), s()))).toThrow(/not flat/);
+  it('refuses 3D shapes that are neither flat nor a lampshade', () => {
+    // An open box: its floor sits on the axis, so it isn't a lampshade.
+    const box = objModel(
+      'v 0 0 0\nv 10 0 0\nv 10 10 0\nv 0 10 0\nv 0 0 10\nv 10 0 10\nv 10 10 10\nv 0 10 10\nusemtl Glass\n' +
+        'f 1 2 3 4\nf 1 5 6 2\nf 2 6 7 3\nf 3 7 8 4\nf 4 8 5 1\n',
+    );
+    expect(() => buildMold(wasm, buildProject(wasm, box, s()))).toThrow(/flat panels and lampshades/);
   });
 });

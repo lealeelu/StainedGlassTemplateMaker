@@ -4,13 +4,17 @@ import { ringBounds } from './geom/polygon';
 import { formatMm } from './io/units';
 import type { ModelCheck } from './mesh/checks';
 import type { Model } from './model';
-import { buildFlatMold, type MoldMesh } from './mold/flatMold';
+import { buildFlatMold } from './mold/flatMold';
+import type { Mold } from './mold/mesh';
+import { buildShadeMold } from './mold/shadeMold';
 import { cutPieces, type CutPiece } from './pattern/cutPieces';
 import { packedDrawings, panelDrawing } from './pattern/layout';
 import type { PatternDocument, PatternSection } from './pattern/pdf';
+import { stripDrawings, unrollStrips } from './pattern/strips';
 import { pageGeometry } from './pattern/tile';
 import { buildPieces, type PieceSet } from './pieces/pieces';
 import { checkPieces } from './pieces/validate';
+import { detectShade, labelShade, type Shade } from './shade/shade';
 import type { GlassSettings } from './settings';
 
 /** Everything derived from a model and the settings: pieces, checks, cut list and pattern. */
@@ -18,6 +22,8 @@ export interface GlassProject {
   model: Model;
   settings: GlassSettings;
   set: PieceSet;
+  /** The lampshade layout (axis, columns), or null if the model isn't a lampshade. */
+  shade: Shade | null;
   cut: CutPiece[];
   checks: ModelCheck[];
   cutList: CutList;
@@ -29,6 +35,8 @@ export function buildProject(wasm: ManifoldToplevel, model: Model, settings: Gla
     mergeFaces: settings.mergeFaces,
     planeToleranceMm: 0.5,
   });
+  const shade = detectShade(model, set);
+  if (shade) labelShade(set, shade);
   const cut = cutPieces(wasm, set.pieces, settings.foilGapMm);
 
   const checks = [...model.checks, ...checkPieces(set.pieces, settings)];
@@ -57,6 +65,15 @@ export function buildProject(wasm: ManifoldToplevel, model: Model, settings: Gla
         },
       ]
     : [
+        ...(shade
+          ? [
+              {
+                title: 'Strips',
+                note: 'Each column of the shade unrolled flat, top piece at the top, with lead lines as wide as the foil gap. Use it to check the order and fit of the pieces.',
+                sheets: stripDrawings(unrollStrips(shade), cut, settings, g.contentW, g.contentH, 'cartoon'),
+              },
+            ]
+          : []),
         {
           title: 'Cut pieces',
           note: `Every piece flattened and shrunk by half the foil gap (${settings.foilGapMm / 2} mm), grouped by color.`,
@@ -68,6 +85,7 @@ export function buildProject(wasm: ManifoldToplevel, model: Model, settings: Gla
     model,
     settings,
     set,
+    shade,
     cut,
     checks,
     cutList: buildCutList(model, set.pieces, cut, settings),
@@ -93,6 +111,11 @@ export function patternDocument(p: GlassProject): PatternDocument {
   };
 }
 
-export function buildMold(wasm: ManifoldToplevel, p: GlassProject): MoldMesh {
-  return buildFlatMold(wasm, p.set, p.cut, p.settings);
+export function buildMold(wasm: ManifoldToplevel, p: GlassProject): Mold {
+  if (p.shade) return buildShadeMold(wasm, p.model, p.set, p.shade, p.cut, p.settings);
+  if (!p.set.flat) {
+    throw new Error('Molds are made for flat panels and lampshades. Other 3D shapes come in a later version.');
+  }
+  const mesh = buildFlatMold(wasm, p.set, p.cut, p.settings);
+  return { parts: [{ name: 'Mold', mesh }], preview: mesh, volumeMm3: mesh.volumeMm3, warnings: mesh.warnings, notes: [] };
 }

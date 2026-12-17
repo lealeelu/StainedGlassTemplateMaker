@@ -325,6 +325,12 @@ button.button:disabled {
   margin-bottom: 6px;
 }
 
+#mold-warnings li.note {
+  color: inherit;
+  list-style: none;
+  margin-left: -20px;
+}
+
 .sheet {
   margin: 8px 0 28px;
 }
@@ -391,4 +397,98 @@ table.cutlist .num {
 }
 .totals dt {
   color: var(--muted);
+}
+
+/* 3D viewport overlays: grid legend (lower left) and navigation help (lower right). */
+#viewport,
+#mold-viewport {
+  position: relative;
+}
+
+.vp-legend,
+.vp-nav {
+  position: absolute;
+  bottom: 12px;
+  background: rgba(255, 253, 248, 0.88);
+  border: 1px solid #ddd7c9;
+  border-radius: 6px;
+  font-size: 12px;
+  color: #4a463e;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+}
+
+.vp-legend {
+  left: 12px;
+  padding: 5px 9px;
+  pointer-events: none;
+}
+
+.vp-nav {
+  right: 12px;
+  padding: 6px 10px;
+  max-width: 260px;
+}
+
+.vp-nav summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.vp-nav table {
+  border-collapse: collapse;
+  margin-top: 6px;
+}
+
+.vp-nav td {
+  padding: 1px 10px 1px 0;
+  white-space: nowrap;
+}
+
+.vp-nav kbd {
+  display: inline-block;
+  min-width: 1.5em;
+  padding: 0 4px;
+  border: 1px solid #c9c2b2;
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: #fff;
+  font: inherit;
+  font-size: 11px;
+  text-align: center;
+}
+
+.vp-views {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.vp-views button {
+  font: inherit;
+  font-size: 11px;
+  padding: 2px 7px;
+  border: 1px solid #c9c2b2;
+  border-radius: 4px;
+  background: #fff;
+  cursor: pointer;
+}
+
+.vp-views button:hover {
+  background: #f1ede3;
+}
+
+/* Features that are not finished yet. */
+.experimental {
+  color: #ff1a1a;
+  font-weight: 700;
+}
+
+.experimental-setting input[type='range'] {
+  flex: 1;
+}
+
+.experimental-setting input:disabled,
+.experimental-setting output {
+  opacity: 0.55;
 }

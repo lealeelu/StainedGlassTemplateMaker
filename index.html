@@ -95,6 +95,11 @@
             Merge flat neighboring faces of the same color into one piece
             <span class="hint">For models whose pieces were split into triangles. Leave off for Blender designs.</span>
           </label>
+          <label class="experimental-setting">
+            <span>Simplify <span class="experimental">(experimental)</span></span>
+            <span class="input-with-unit"><input id="simplify" type="range" min="0" max="80" step="5" value="0" disabled /> <output>0%</output></span>
+            <span class="hint">Fewer, larger pieces. Not working yet: the pattern always uses every face as a piece.</span>
+          </label>
 
           <h2 class="sub">Mold</h2>
           <div class="grid2">
@@ -106,6 +111,9 @@
             </label>
             <label>Base thickness
               <span class="input-with-unit"><input data-setting="baseThicknessMm" type="number" min="1" max="10" step="0.5" /> mm</span>
+            </label>
+            <label>Shade shell
+              <span class="input-with-unit"><input data-setting="shellThicknessMm" type="number" min="1.2" max="10" step="0.5" /> mm</span>
             </label>
             <label>Border width
               <span class="input-with-unit"><input data-setting="borderWidthMm" type="number" min="1" max="20" step="0.5" /> mm</span>

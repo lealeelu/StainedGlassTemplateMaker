@@ -139,17 +139,24 @@ Input: a flat OBJ, i.e. a planar mesh whose faces or groups are the pieces (a su
 - **Decision:** rib width is not set on its own. It is what the foil gap leaves after the clearance on both sides, so the cut pieces always fit their cells. Defaults: 1.0 mm gap, 0.1 mm clearance → 0.8 mm ribs (two lines of a 0.4 mm nozzle).
 - **Still to do for "done":** print the flat panel pattern and mold, and check the scale and the fit of real cut glass.
 
-### Phase 2: Lampshade
-- **Simplification slider** (moved from Phase 1).
+### Phase 2: Lampshade 🚧 in progress (started 2026-12-17)
+- **Simplification slider** (moved from Phase 1). On hold: shown in the settings as a disabled slider marked *(experimental)* in red until it is built.
 Input: an open surface of revolution, faceted or fluted (cone, bell, or like lamp 2).
 - **Lampshade detection:** find the vertical axis and the two open boundary loops (top hole and bottom rim).
 - **Panels:** split the shade into N columns around the axis, and number the rows from top to bottom. Labels like `A1…A40`, `B1…`, matching the concept pattern.
 - **Flatness:** after simplification, every piece must be planar. Split non-planar quads, or warn, with an adjustable tolerance (e.g. 0.5 mm out of plane).
 - **Pattern layout:** unroll each panel strip flat and fan the strips out radially, like the paper in lamp 1. Pieces are flattened one at a time, so they are exact. The strip layout is only there to make the pattern easy to read.
-- **Mold:** offset the surface inward by the glass thickness to get the *form*, thicken it into a printable shell (about 2–3 mm), and add ribs on the outer surface.
+- **Mold:** ~~offset the surface inward by the glass thickness to get the *form*~~ the model surface is the form (see the decision below); thicken it into a printable shell (about 2–3 mm), and add ribs on the outer surface.
 - **Fitting the printer:** a shade is usually larger than the bed. Split the mold into wedge segments (e.g. 2–4 panels each) with pin/socket or dovetail alignment keys. Choose the split count automatically from the bed size.
 - Top ring / vase cap: leave an opening of the right diameter, with an optional lip.
 - **Done when:** a cone and a fluted-shade OBJ each produce a strip pattern and a segmented mold that print and assemble.
+
+**Built so far in Phase 2:**
+- Lampshade detection: one or two open rims around a vertical axis, pieces all the way round. Columns are the pieces along the top opening, lettered A, B, … starting at the front (Blender -Y) and going round to the right; rows are numbered from the top (A1 is top of column A).
+- Strip pattern: each column unrolled into a flat strip (each piece exact, turned to meet its neighbor along their shared edge), strips packed side by side on the pages, followed by the cut pieces grouped by color. The radial "fan" layout of lamp 1 is not done: side-by-side strips are easier to print and read.
+- Lampshade mold: the model surface is the outside of a shell (2.5 mm, "Shade shell" setting), each face moved inward exactly so it stays flat; ribs between pieces; rim walls on a skirt that continues the surface past each rim; labels engraved in the cells, reading correctly from outside. Too big for the bed → cut into wedges along column lines (fewest parts that fit, 2 mm clear of the bed edge), with bosses and 2 mm holes across every cut for 1.75 mm filament dowels. Several parts download as one ZIP of STLs.
+- **Decision:** the model is the *inside* surface of the glass, which is exactly the form. (The plan said to offset the surface inward by the glass thickness.) Glass pieces are prisms, so their inner faces must match the form's faces exactly; offsetting would make the cells smaller than the pattern pieces wherever the surface bends. Glass thickness is still used for checks.
+- **Still to do:** the simplification slider; top ring / vase cap lip; printing a cone and a bell mold to check fit and the dowels.
 
 ### Phase 3: General 3D shapes
 Input: any closed or open mesh (boxes, terrariums, animals, globes).
