@@ -71,7 +71,8 @@ export class Viewer {
     const span = Math.max(max[0] - min[0], max[2] - min[2]) * 1.5;
     const size = Math.max(100, Math.ceil(span / 100) * 100);
     this.grid = new THREE.GridHelper(size, size / 10, 0xb9b2a2, 0xddd7c9);
-    this.grid.position.set((min[0] + max[0]) / 2, min[1] - 0.01, (min[2] + max[2]) / 2);
+    // Far enough below the model that a flat panel lying on it doesn't flicker through.
+    this.grid.position.set((min[0] + max[0]) / 2, min[1] - Math.max(0.5, span * 0.004), (min[2] + max[2]) / 2);
     this.scene.add(this.grid);
     this.render();
   }

@@ -121,17 +121,26 @@ blender_addon/
 - Half-edge mesh structure with tests (adjacency, boundary loops, manifold check).
 - **Done when:** a model exported with the add-on and dropped onto the page shows in 3D with the right size in mm, its face count and its colors.
 
-### Phase 1: Flat panel (simplest case)
+### Phase 1: Flat panel (simplest case) ✅ built (2026-12-17), waiting on a test print
 Input: a flat OBJ, i.e. a planar mesh whose faces or groups are the pieces (a sun-catcher or window panel).
 - Segmentation: groups/materials, then coplanar merge.
-- Simplification slider (on flat input it mostly merges tiny faces).
+- ~~Simplification slider~~ moved to Phase 2: on a flat design every face is already a piece, so there is nothing to simplify.
 - **Pattern:** 1:1 SVG/PDF, tiled across Letter/A4 pages with overlap marks and a scale bar on every page. Pieces labeled and filled with their color (optionally outline only, to save ink). Two versions: a *full cartoon* (assembled layout) and *cut pieces* (each piece inset by half the foil gap).
 - **Mold:** a flat base plate (about 2 mm) with ribs along every internal boundary and a raised border wall around the outside. Each piece's label is engraved into the floor of its cell.
 - **Cut list:** piece count, area per color (+15% waste by default), foil length (sum of all piece perimeters), solder estimate.
 - **Validation:** pieces under the minimum size, very sharp angles (< ~30°) and deep inside curves, all of which are hard to cut in glass.
 - **Done when:** a simple panel OBJ produces a pattern that measures correctly when printed, and a printed mold that the cut pieces fit into.
 
+**What Phase 1 built:**
+- Pieces: one face = one piece (optional merging of same-color flat neighbors), labeled A1, A2… in reading order, flattened exactly. Checks for narrow pieces, sharp corners, deep inside corners and holes.
+- Pattern PDF: cover page (scale check, cut list), full-size pattern with lead lines, and cut pieces shrunk by half the foil gap. Each sheet picks portrait or landscape to use fewer pages; tiles overlap 10 mm with registration crosses. 3D models get their cut pieces packed onto pages.
+- Mold STL for flat panels: base plate, ribs (cells = cut piece + clearance), border wall, labels engraved with a built-in stroke font (manifold-3d for the geometry).
+- Cut list: glass per color with waste, copper foil, seams and a rough solder estimate; CSV download.
+- **Decision:** rib width is not set on its own. It is what the foil gap leaves after the clearance on both sides, so the cut pieces always fit their cells. Defaults: 1.0 mm gap, 0.1 mm clearance → 0.8 mm ribs (two lines of a 0.4 mm nozzle).
+- **Still to do for "done":** print the flat panel pattern and mold, and check the scale and the fit of real cut glass.
+
 ### Phase 2: Lampshade
+- **Simplification slider** (moved from Phase 1).
 Input: an open surface of revolution, faceted or fluted (cone, bell, or like lamp 2).
 - **Lampshade detection:** find the vertical axis and the two open boundary loops (top hole and bottom rim).
 - **Panels:** split the shade into N columns around the axis, and number the rows from top to bottom. Labels like `A1…A40`, `B1…`, matching the concept pattern.
@@ -174,10 +183,10 @@ Input: any closed or open mesh (boxes, terrariums, animals, globes).
 | Setting | Default |
 |---|---|
 | Foil gap (piece-to-piece) | 1.0 mm |
-| Rib width / height | 1.0 mm / 2.0 mm |
+| Rib width / height | foil gap − 2 × clearance (0.8 mm) / 2.0 mm |
 | Glass thickness | 3.0 mm |
 | Mold shell thickness | 2.5 mm |
-| Cell clearance | 0.3 mm per side |
+| Cell clearance | 0.1 mm per side |
 | Minimum piece size | 12 mm (shortest dimension) |
 | Flatness tolerance | 0.5 mm out of plane |
 | Waste factor for glass area | 15% |

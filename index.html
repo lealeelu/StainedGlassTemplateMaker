@@ -31,6 +31,19 @@
 
       <div id="model-ui" hidden>
         <section>
+          <h2 id="model-name">Model</h2>
+          <dl id="model-stats"></dl>
+          <h3>Glass colors</h3>
+          <ul id="materials"></ul>
+        </section>
+
+        <section>
+          <h2>Checks</h2>
+          <ul id="checks"></ul>
+          <ul id="notes"></ul>
+        </section>
+
+        <section>
           <h2>Size</h2>
           <p id="size-from-project" class="hint" hidden>Sized in millimetres by the Blender add-on.</p>
           <div id="size-plain">
@@ -49,27 +62,103 @@
           </label>
         </section>
 
-        <section>
-          <h2 id="model-name">Model</h2>
-          <dl id="model-stats"></dl>
-          <h3>Glass colors</h3>
-          <ul id="materials"></ul>
-        </section>
-
-        <section>
-          <h2>Checks</h2>
+        <section id="settings">
+          <h2>Glass &amp; pattern</h2>
+          <div class="grid2">
+            <label>Foil gap
+              <span class="input-with-unit"><input data-setting="foilGapMm" type="number" min="0" max="5" step="0.1" /> mm</span>
+            </label>
+            <label>Glass thickness
+              <span class="input-with-unit"><input data-setting="glassThicknessMm" type="number" min="1" max="10" step="0.5" /> mm</span>
+            </label>
+            <label>Smallest piece
+              <span class="input-with-unit"><input data-setting="minPieceMm" type="number" min="0" step="1" /> mm</span>
+            </label>
+            <label>Waste allowance
+              <span class="input-with-unit"><input data-setting="wastePercent" type="number" min="0" max="100" step="5" /> %</span>
+            </label>
+          </div>
+          <label>Paper
+            <select data-setting="paper"></select>
+          </label>
+          <label>Pattern style
+            <select data-setting="patternFill">
+              <option value="tint">Light color fill</option>
+              <option value="outline">Outlines only (saves ink)</option>
+            </select>
+          </label>
           <label>Flatness tolerance
             <span class="input-with-unit"><input id="flat-tol" type="number" min="0" step="0.1" value="0.5" /> mm</span>
           </label>
-          <ul id="checks"></ul>
-          <ul id="notes"></ul>
+          <label class="check">
+            <input data-setting="mergeFaces" type="checkbox" />
+            Merge flat neighboring faces of the same color into one piece
+            <span class="hint">For models whose pieces were split into triangles. Leave off for Blender designs.</span>
+          </label>
+
+          <h2 class="sub">Mold</h2>
+          <div class="grid2">
+            <label>Clearance
+              <span class="input-with-unit"><input data-setting="clearanceMm" type="number" min="0" max="1" step="0.05" /> mm</span>
+            </label>
+            <label>Rib height
+              <span class="input-with-unit"><input data-setting="ribHeightMm" type="number" min="0.5" max="10" step="0.5" /> mm</span>
+            </label>
+            <label>Base thickness
+              <span class="input-with-unit"><input data-setting="baseThicknessMm" type="number" min="1" max="10" step="0.5" /> mm</span>
+            </label>
+            <label>Border width
+              <span class="input-with-unit"><input data-setting="borderWidthMm" type="number" min="1" max="20" step="0.5" /> mm</span>
+            </label>
+            <label>Label depth
+              <span class="input-with-unit"><input data-setting="engraveDepthMm" type="number" min="0" max="1.5" step="0.1" /> mm</span>
+            </label>
+            <label>Printer bed
+              <span class="input-with-unit"><input id="bed-size" type="number" min="50" step="1" /> mm</span>
+            </label>
+          </div>
+          <p id="rib-width" class="hint"></p>
+          <button id="reset-settings" class="link">Reset to defaults</button>
         </section>
       </div>
     </aside>
 
-    <main id="viewport">
-      <div id="empty-state">
-        <p>No model loaded</p>
+    <main>
+      <nav id="tabs" role="tablist" hidden>
+        <button role="tab" data-tab="model" aria-selected="true">3D model</button>
+        <button role="tab" data-tab="pattern">Pattern</button>
+        <button role="tab" data-tab="mold">Mold</button>
+        <button role="tab" data-tab="cutlist">Cut list</button>
+      </nav>
+
+      <div id="panel-model" class="panel" role="tabpanel">
+        <div id="viewport"></div>
+        <div id="empty-state"><p>No model loaded</p></div>
+      </div>
+
+      <div id="panel-pattern" class="panel doc" role="tabpanel" hidden>
+        <div class="toolbar">
+          <button id="download-pdf" class="button">Download pattern PDF</button>
+          <span id="pattern-summary" class="hint"></span>
+        </div>
+        <div id="pattern-sheets"></div>
+      </div>
+
+      <div id="panel-mold" class="panel" role="tabpanel" hidden>
+        <div class="toolbar">
+          <button id="download-stl" class="button">Download mold (STL)</button>
+          <span id="mold-summary" class="hint"></span>
+        </div>
+        <ul id="mold-warnings"></ul>
+        <div id="mold-viewport"></div>
+        <div id="mold-message" class="message" hidden></div>
+      </div>
+
+      <div id="panel-cutlist" class="panel doc" role="tabpanel" hidden>
+        <div class="toolbar">
+          <button id="download-csv" class="button">Download cut list (CSV)</button>
+        </div>
+        <div id="cutlist"></div>
       </div>
     </main>
 

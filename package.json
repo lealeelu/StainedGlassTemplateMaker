@@ -16,6 +16,8 @@
     "examples": "node scripts/make-examples.mjs"
   },
   "dependencies": {
+    "jspdf": "^4.2.1",
+    "manifold-3d": "^4.0.0",
     "three": "^0.187.0"
   },
   "devDependencies": {

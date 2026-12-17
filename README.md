@@ -2,7 +2,13 @@
 
 Turns a 3D model into what you need to build it in stained glass: a 1:1 paper pattern, a 3D-printable mold with ribs between the pieces, and a cut list. See [PLAN.md](PLAN.md) for the full plan and roadmap.
 
-**Status:** Phase 0. You can load a model (from the Blender add-on or a plain OBJ), see it in 3D with its glass colors and true size, and check it for problems. Patterns, molds and cut lists come in Phase 1.
+**Status:** Phase 1. Load a model and get:
+- a **pattern PDF**: cover page with a scale check and the cut list, the full-size pattern, and cut pieces shrunk by half the foil gap, tiled across Letter or A4 pages
+- a **3D-printable mold** (STL) for flat panels: ribs between the pieces and each label engraved in its cell
+- a **cut list**: glass per color, copper foil and solder (also as CSV)
+- checks for pieces that are hard to cut: too narrow, sharp corners, deep inside corners, holes
+
+Lampshade molds and the simplification slider come in Phase 2.
 
 ## Web page
 
@@ -11,7 +17,9 @@ npm install
 npm run dev        # http://localhost:5173
 ```
 
-Drop the folder the Blender add-on exported (or an `.obj` with its `.mtl`) onto the page, or click one of the examples.
+Drop the folder the Blender add-on exported (or an `.obj` with its `.mtl`) onto the page, or click one of the examples. Links like `/?example=flat_panel&tab=pattern` open an example on a given tab (`model`, `pattern`, `mold` or `cutlist`).
+
+**Printing the pattern:** always print at 100% / Actual size. Every page has a 100 mm scale bar, and the cover has 50 mm and 1 inch squares to measure.
 
 | Command | What it does |
 |---|---|
@@ -46,7 +54,12 @@ Each export writes `<folder>/<name>/<name>.obj`, `.mtl` and `.sg.json`. The mode
 src/            web page (TypeScript, three.js)
   io/           OBJ, MTL and project-file readers, units
   mesh/         half-edge mesh, face geometry, checks
-  viewer/       3D preview
+  geom/         2D polygon helpers, manifold-3d loader
+  pieces/       faces → labeled, flattened glass pieces; piece checks
+  pattern/      cut pieces, layouts, page tiling, SVG and PDF output
+  mold/         flat mold, stroke font for engraving, STL writer
+  bom/          cut list
+  viewer/       3D previews of the model and the mold
 blender_addon/  the Blender add-on and its headless tests
 scripts/        helpers for running Blender
 public/examples sample exports

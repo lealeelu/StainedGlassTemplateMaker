@@ -1,35 +1,125 @@
+import type { ManifoldToplevel } from 'manifold-3d';
+import { cutListCsv, round } from './bom/cutList';
+import { loadManifold } from './geom/manifold';
 import { filesFromDrop, pickFiles } from './io/files';
 import { parseProject } from './io/project';
 import { DEFAULT_UNIT, UNITS, formatMm, isLengthUnit, type LengthUnit } from './io/units';
+import type { ModelCheck } from './mesh/checks';
 import { buildModel, type Model, type ModelInput } from './model';
+import type { MoldMesh } from './mold/flatMold';
+import { toBinaryStl } from './mold/stl';
+import { hex } from './pattern/drawing';
+import { buildPatternPdf, displayName } from './pattern/pdf';
+import { drawingToSvg } from './pattern/svg';
+import { bestGeometry, tile } from './pattern/tile';
+import { buildMold, buildProject, patternDocument, type GlassProject } from './project';
+import { DEFAULT_SETTINGS, MIN_PRINTABLE_RIB_MM, PAPER, ribWidth, type GlassSettings } from './settings';
+import { MoldViewer } from './viewer/moldViewer';
 import { Viewer } from './viewer/viewer';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 const dropZone = $('drop-zone');
 const errorBox = $('error');
-const modelUi = $('model-ui');
 const unitSelect = $<HTMLSelectElement>('unit');
 const upAxisSelect = $<HTMLSelectElement>('up-axis');
 const targetSizeInput = $<HTMLInputElement>('target-size');
 const flatTolInput = $<HTMLInputElement>('flat-tol');
-const viewport = $('viewport');
+const bedInput = $<HTMLInputElement>('bed-size');
 
 for (const [key, u] of Object.entries(UNITS)) unitSelect.add(new Option(u.label, key));
 unitSelect.value = DEFAULT_UNIT;
+const paperSelect = document.querySelector<HTMLSelectElement>('[data-setting="paper"]')!;
+for (const [key, p] of Object.entries(PAPER)) paperSelect.add(new Option(p.label, key));
 
-const viewer = new Viewer(viewport);
+const viewer = new Viewer($('viewport'));
+let moldViewer: MoldViewer | null = null; // created when the Mold tab is first shown
 
+// ---------------------------------------------------------------- state
+
+const SETTINGS_KEY = 'sg-settings-v1';
+let settings: GlassSettings = loadSettings();
 let input: ModelInput | null = null;
 let model: Model | null = null;
+let project: GlassProject | null = null;
+let mold: MoldMesh | Error | null = null;
+let activeTab = 'model';
 let activeCheck: string | null = null;
+const wasmReady: Promise<ManifoldToplevel> = loadManifold();
+
+function loadSettings(): GlassSettings {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}');
+    return { ...DEFAULT_SETTINGS, ...saved };
+  } catch {
+    return { ...DEFAULT_SETTINGS };
+  }
+}
+
+function saveSettings(): void {
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+}
+
+// ---------------------------------------------------------------- settings form
+
+const settingInputs = document.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-setting]');
+
+function showSettings(): void {
+  for (const el of settingInputs) {
+    const key = el.dataset.setting as keyof GlassSettings;
+    const value = settings[key];
+    if (el instanceof HTMLInputElement && el.type === 'checkbox') el.checked = Boolean(value);
+    else el.value = String(value);
+  }
+  bedInput.value = String(settings.bedMm[0]);
+  const rib = ribWidth(settings);
+  const ribText = $('rib-width');
+  ribText.textContent = `Ribs come out ${round(rib, 2)} mm wide (foil gap minus clearance on both sides).`;
+  ribText.style.color = rib < MIN_PRINTABLE_RIB_MM ? 'var(--warn)' : '';
+}
+
+for (const el of settingInputs) {
+  el.addEventListener('change', () => {
+    const key = el.dataset.setting as keyof GlassSettings;
+    let value: unknown;
+    if (el instanceof HTMLInputElement && el.type === 'checkbox') value = el.checked;
+    else if (el instanceof HTMLInputElement && el.type === 'number') {
+      const n = parseFloat(el.value);
+      if (!Number.isFinite(n)) return showSettings();
+      value = n;
+    } else value = el.value;
+    settings = { ...settings, [key]: value };
+    saveSettings();
+    showSettings();
+    void rebuild(false);
+  });
+}
+
+bedInput.addEventListener('change', () => {
+  const n = parseFloat(bedInput.value);
+  if (Number.isFinite(n) && n >= 50) settings = { ...settings, bedMm: [n, n, Math.max(n, settings.bedMm[2])] };
+  saveSettings();
+  showSettings();
+  void rebuild(false);
+});
+
+$('reset-settings').addEventListener('click', () => {
+  settings = { ...DEFAULT_SETTINGS };
+  saveSettings();
+  showSettings();
+  void rebuild(false);
+});
+
+showSettings();
+
+// ---------------------------------------------------------------- loading
 
 function showError(message: string | null): void {
   errorBox.textContent = message ?? '';
   errorBox.hidden = !message;
 }
 
-function readOptions() {
+function modelOptions() {
   const unit: LengthUnit = isLengthUnit(unitSelect.value) ? unitSelect.value : DEFAULT_UNIT;
   const target = parseFloat(targetSizeInput.value);
   const tol = parseFloat(flatTolInput.value);
@@ -41,99 +131,38 @@ function readOptions() {
   };
 }
 
-/** Rebuilds the model from the loaded files and the current settings. */
-function rebuild(reframe: boolean): void {
+/** Rebuilds the model and everything made from it. */
+async function rebuild(reframe: boolean): Promise<void> {
   if (!input) return;
   try {
-    model = buildModel(input, readOptions());
+    model = buildModel(input, modelOptions());
+    project = buildProject(await wasmReady, model, settings);
   } catch (e) {
     showError(`Could not read the model: ${(e as Error).message}`);
     return;
   }
+  mold = null;
   activeCheck = null;
   viewer.setModel(model, !reframe);
   $('empty-state').hidden = true;
-  modelUi.hidden = false;
-  render(model);
+  $('model-ui').hidden = false;
+  $('tabs').hidden = false;
+  renderSidebar(project);
+  renderTab();
 }
 
 async function load(newInput: ModelInput): Promise<void> {
   showError(null);
   input = newInput;
-  if (newInput.project) {
-    flatTolInput.value = String(newInput.project.settings.flatness_tolerance_mm);
+  const p = newInput.project;
+  if (p) {
+    flatTolInput.value = String(p.settings.flatness_tolerance_mm);
+    // The add-on's settings are starting values for this model.
+    settings = { ...settings, foilGapMm: p.settings.foil_gap_mm, glassThicknessMm: p.settings.glass_thickness_mm };
+    showSettings();
   }
   targetSizeInput.value = '';
-  rebuild(true);
-}
-
-function render(m: Model): void {
-  $('size-from-project').hidden = !m.fromProject;
-  $('size-plain').hidden = m.fromProject;
-  $('model-name').textContent = m.name;
-
-  // Y is up, so width = x, depth = z, height = y.
-  const [w, h, d] = m.bounds.size;
-  const stats: [string, string][] = [
-    ['Width', formatMm(w, true)],
-    ['Depth', formatMm(d, true)],
-    ['Height', formatMm(h, true)],
-    ['Faces', m.mesh.faces.length.toLocaleString()],
-    ['Corners', m.he.vertexCount.toLocaleString()],
-    ['Edges', m.he.edgeCount.toLocaleString()],
-  ];
-  $('model-stats').replaceChildren(
-    ...stats.flatMap(([k, v]) => [el('dt', k), el('dd', v)]),
-  );
-
-  const matList = $('materials');
-  matList.replaceChildren(
-    ...m.materials.map((mat) => {
-      const li = el('li');
-      const sw = el('span');
-      sw.className = 'swatch';
-      sw.style.background = `rgb(${mat.color.map((c) => Math.round(c * 255)).join(',')})`;
-      const count = el('span', `${mat.faceCount} ${mat.faceCount === 1 ? 'face' : 'faces'}`);
-      count.className = 'count';
-      li.append(sw, el('span', mat.name), count);
-      return li;
-    }),
-  );
-  if (m.materials.length === 0) matList.append(el('li', 'No colors. Faces show in gray.'));
-
-  const checkList = $('checks');
-  checkList.replaceChildren();
-  const warnings = m.checks.filter((c) => c.severity === 'warning');
-  if (warnings.length === 0) {
-    const ok = el('li', 'No problems found.');
-    ok.className = 'ok';
-    checkList.append(ok);
-  }
-  for (const c of m.checks) {
-    const li = el('li', c.message);
-    li.className = c.severity;
-    if (c.faces.length) {
-      li.classList.add('clickable');
-      const action = el('span', 'Click to show in red');
-      action.className = 'action';
-      li.append(action);
-      li.addEventListener('click', () => {
-        activeCheck = activeCheck === c.id ? null : c.id;
-        for (const other of checkList.children) other.classList.remove('active');
-        if (activeCheck) li.classList.add('active');
-        viewer.highlight(activeCheck ? c.faces : []);
-      });
-    }
-    checkList.append(li);
-  }
-
-  $('notes').replaceChildren(...m.notes.map((n) => el('li', n)));
-}
-
-function el(tag: string, text?: string): HTMLElement {
-  const e = document.createElement(tag);
-  if (text !== undefined) e.textContent = text;
-  return e;
+  await rebuild(true);
 }
 
 async function loadFiles(files: File[]): Promise<void> {
@@ -170,7 +199,212 @@ async function loadExample(name: string): Promise<void> {
   }
 }
 
-// Drag and drop anywhere on the page.
+// ---------------------------------------------------------------- sidebar
+
+function el(tag: string, text?: string, className?: string): HTMLElement {
+  const e = document.createElement(tag);
+  if (text !== undefined) e.textContent = text;
+  if (className) e.className = className;
+  return e;
+}
+
+function swatch(color: [number, number, number]): HTMLElement {
+  const sw = el('span', undefined, 'swatch');
+  sw.style.background = hex(color);
+  return sw;
+}
+
+function renderSidebar(p: GlassProject): void {
+  const m = p.model;
+  $('size-from-project').hidden = !m.fromProject;
+  $('size-plain').hidden = m.fromProject;
+  $('model-name').textContent = m.name;
+
+  const [w, h, d] = m.bounds.size;
+  const stats: [string, string][] = [
+    ['Width', formatMm(w, true)],
+    ['Depth', formatMm(d, true)],
+    ['Height', formatMm(h, true)],
+    ['Pieces', `${p.set.pieces.length} (${p.set.flat ? 'flat panel' : '3D shape'})`],
+    ['Faces', m.mesh.faces.length.toLocaleString()],
+  ];
+  $('model-stats').replaceChildren(...stats.flatMap(([k, v]) => [el('dt', k), el('dd', v)]));
+
+  const matList = $('materials');
+  matList.replaceChildren(
+    ...m.materials.map((mat) => {
+      const li = el('li');
+      li.append(swatch(mat.color), el('span', displayName(mat.name)), el('span', `${mat.faceCount} ${mat.faceCount === 1 ? 'face' : 'faces'}`, 'count'));
+      return li;
+    }),
+  );
+  if (m.materials.length === 0) matList.append(el('li', 'No colors. Faces show in gray.'));
+
+  renderChecks(p.checks);
+  $('notes').replaceChildren(...m.notes.map((n) => el('li', n)));
+}
+
+function renderChecks(checks: ModelCheck[]): void {
+  const list = $('checks');
+  list.replaceChildren();
+  if (!checks.some((c) => c.severity === 'warning')) list.append(el('li', 'No problems found.', 'ok'));
+  for (const c of checks) {
+    const li = el('li', c.message, c.severity);
+    if (c.faces.length) {
+      li.classList.add('clickable');
+      li.append(el('span', 'Click to show in red', 'action'));
+      li.addEventListener('click', () => {
+        activeCheck = activeCheck === c.id ? null : c.id;
+        for (const other of list.children) other.classList.remove('active');
+        if (activeCheck) {
+          li.classList.add('active');
+          selectTab('model');
+        }
+        viewer.highlight(activeCheck ? c.faces : []);
+      });
+    }
+    list.append(li);
+  }
+}
+
+// ---------------------------------------------------------------- tabs
+
+const tabButtons = document.querySelectorAll<HTMLButtonElement>('#tabs [data-tab]');
+
+function selectTab(tab: string): void {
+  activeTab = tab;
+  for (const b of tabButtons) b.setAttribute('aria-selected', String(b.dataset.tab === tab));
+  for (const name of ['model', 'pattern', 'mold', 'cutlist']) $(`panel-${name}`).hidden = name !== tab;
+  renderTab();
+}
+
+for (const b of tabButtons) b.addEventListener('click', () => selectTab(b.dataset.tab!));
+
+function renderTab(): void {
+  if (!project) return;
+  if (activeTab === 'pattern') renderPattern(project);
+  else if (activeTab === 'mold') void renderMold(project);
+  else if (activeTab === 'cutlist') renderCutList(project);
+}
+
+function renderPattern(p: GlassProject): void {
+  const container = $('pattern-sheets');
+  container.replaceChildren();
+  let pages = 1; // cover
+  for (const section of p.sections) {
+    section.sheets.forEach((sheet, i) => {
+      const g = bestGeometry(p.settings.paper, sheet);
+      const tiled = tile(sheet, g, '');
+      pages += tiled.pages.length;
+      const div = el('div', undefined, 'sheet');
+      const title = section.sheets.length > 1 ? `${section.title} ${i + 1}/${section.sheets.length}` : section.title;
+      const where = tiled.pages.length > 1 ? `, printed on ${tiled.pages.length} pages (dashed lines)` : '';
+      div.append(el('h3', title), el('p', `${i === 0 ? section.note + ' ' : ''}${round(sheet.width, 0)} × ${round(sheet.height, 0)} mm${where}.`, 'hint'));
+      const holder = el('div');
+      holder.innerHTML = drawingToSvg(sheet, tiled.pages);
+      // Shown at actual size (mm) where there is room; CSS scales it down to fit the panel.
+      div.append(holder.firstElementChild!);
+      container.append(div);
+    });
+  }
+  $('pattern-summary').textContent = `${pages} pages on ${PAPER[p.settings.paper].label}, including a cover page with the cut list.`;
+}
+
+async function renderMold(p: GlassProject): Promise<void> {
+  const message = $('mold-message');
+  const button = $<HTMLButtonElement>('download-stl');
+  const warnings = $('mold-warnings');
+  moldViewer ??= new MoldViewer($('mold-viewport'));
+  if (!p.set.flat) {
+    moldViewer.setMold(null);
+    message.textContent = 'Molds for 3D shapes such as lampshades come in the next version. For now, molds are made for flat panels.';
+    message.hidden = false;
+    button.disabled = true;
+    warnings.replaceChildren();
+    $('mold-summary').textContent = '';
+    return;
+  }
+  if (!mold) {
+    message.textContent = 'Building the mold…';
+    message.hidden = false;
+    await new Promise((r) => setTimeout(r, 20)); // let the message paint
+    try {
+      mold = buildMold(await wasmReady, p);
+    } catch (e) {
+      mold = e as Error;
+    }
+  }
+  if (p !== project) return; // settings changed while building
+  if (mold instanceof Error) {
+    moldViewer.setMold(null);
+    message.textContent = mold.message;
+    message.hidden = false;
+    button.disabled = true;
+    return;
+  }
+  message.hidden = true;
+  button.disabled = false;
+  moldViewer.setMold(mold);
+  const [x, y, z] = mold.size;
+  const grams = (mold.volumeMm3 / 1000) * 1.24; // PLA
+  $('mold-summary').textContent = `${round(x, 1)} × ${round(y, 1)} × ${round(z, 1)} mm · about ${Math.round(grams)} g of PLA`;
+  warnings.replaceChildren(...mold.warnings.map((w) => el('li', w)));
+}
+
+function renderCutList(p: GlassProject): void {
+  const cl = p.cutList;
+  const area = (mm2: number) => `${round(mm2 / 100, 0)} cm² · ${round(mm2 / 645.16, 1)} in²`;
+  const table = el('table', undefined, 'cutlist');
+  const head = el('tr');
+  for (const h of ['', 'Glass', 'Pieces', 'Area', `To buy (+${p.settings.wastePercent}%)`, 'Labels']) head.append(el('th', h));
+  table.append(head);
+  for (const c of cl.colors) {
+    const tr = el('tr');
+    const sw = el('td');
+    sw.append(swatch(c.color));
+    tr.append(sw, el('td', displayName(c.material)), el('td', String(c.pieces), 'num'), el('td', area(c.areaMm2)), el('td', area(c.buyMm2)), el('td', c.labels.join(' '), 'labels'));
+    table.append(tr);
+  }
+  const totals = el('dl', undefined, 'totals');
+  const rows: [string, string][] = [
+    ['Pieces', String(cl.pieceCount)],
+    ['Copper foil', `${round(cl.foilMm / 1000, 2)} m (${round(cl.foilMm / 304.8, 1)} ft), including 5% for overlaps`],
+    ['Seams', `${round(cl.seamMm / 1000, 2)} m (${round(cl.seamMm / 304.8, 1)} ft)`],
+    ['Solder', `about ${Math.round(cl.solderG)} g (${round(cl.solderG / 453.6, 2)} lb), both sides. A rough estimate.`],
+  ];
+  totals.append(...rows.flatMap(([k, v]) => [el('dt', k), el('dd', v)]));
+  $('cutlist').replaceChildren(el('h3', 'Glass'), table, el('h3', 'Supplies'), totals);
+}
+
+// ---------------------------------------------------------------- downloads
+
+function download(name: string, data: BlobPart, type: string): void {
+  const url = URL.createObjectURL(new Blob([data], { type }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+$('download-pdf').addEventListener('click', () => {
+  if (!project) return;
+  const pdf = buildPatternPdf(patternDocument(project));
+  download(`${project.model.name}-pattern.pdf`, pdf.output('arraybuffer'), 'application/pdf');
+});
+
+$('download-stl').addEventListener('click', () => {
+  if (!project || !mold || mold instanceof Error) return;
+  download(`${project.model.name}-mold.stl`, toBinaryStl(mold, project.model.name), 'model/stl');
+});
+
+$('download-csv').addEventListener('click', () => {
+  if (!project) return;
+  download(`${project.model.name}-cut-list.csv`, '﻿' + cutListCsv(project.cutList, project.model.name), 'text/csv');
+});
+
+// ---------------------------------------------------------------- input wiring
+
 let dragDepth = 0;
 window.addEventListener('dragenter', (e) => {
   e.preventDefault();
@@ -204,3 +438,15 @@ unitSelect.addEventListener('change', () => rebuild(true));
 upAxisSelect.addEventListener('change', () => rebuild(true));
 targetSizeInput.addEventListener('change', () => rebuild(true));
 flatTolInput.addEventListener('change', () => rebuild(false));
+
+// Links like ?example=flat_panel&tab=pattern open an example on a given tab.
+{
+  const params = new URLSearchParams(location.search);
+  const example = params.get('example');
+  const tab = params.get('tab');
+  if (example && /^[a-z_]+$/.test(example)) {
+    void loadExample(example).then(() => {
+      if (tab && ['model', 'pattern', 'mold', 'cutlist'].includes(tab)) selectTab(tab);
+    });
+  }
+}
