@@ -4,7 +4,7 @@ Turns a 3D model into what you need to build it in stained glass: a 1:1 paper pa
 
 **Status:** Phase 2 (lampshades) in progress. Load a model and get:
 - a **pattern PDF**: cover page with a scale check and the cut list, then the full-size pattern. Flat panels get the panel in place plus cut pieces shrunk by half the foil gap. Lampshades get each column unrolled into a strip, plus the cut pieces grouped by color. Everything is tiled across Letter or A4 pages.
-- a **3D-printable mold** (STL): for flat panels, a plate with ribs between the pieces; for lampshades, the inside form as a shell with ribs, split into parts with dowel holes if it's bigger than your printer. Each label is engraved in its cell.
+- a **3D-printable mold** (STL): for flat panels, a plate with ribs between the pieces, split into parts that lock together with dovetail tabs if it's bigger than your printer; for lampshades, the inside form as a shell with ribs, split into parts with dowel holes if it's bigger than your printer. Each label is engraved in its cell.
 - a **cut list**: glass per color, copper foil and solder (also as CSV)
 - checks for pieces that are hard to cut: too narrow, sharp corners, deep inside corners, holes
 

@@ -263,11 +263,37 @@ describe('mold', () => {
     expect(removed).toBeLessThan(40);
   });
 
-  it('warns about thin ribs and molds bigger than the bed', () => {
-    const p = buildProject(wasm, example('flat_panel'), s({ clearanceMm: 0.3, bedMm: [180, 180, 180] }));
-    const w = buildMold(wasm, p).warnings.join(' ');
-    expect(w).toMatch(/Ribs are only 0.40 mm/);
-    expect(w).toMatch(/bigger than your printer bed/);
+  it('warns about thin ribs', () => {
+    const p = buildProject(wasm, example('flat_panel'), s({ clearanceMm: 0.3 }));
+    expect(buildMold(wasm, p).warnings.join(' ')).toMatch(/Ribs are only 0.40 mm/);
+  });
+
+  it('splits a flat mold bigger than the bed into parts that fit, locked by dovetails', () => {
+    const p = buildProject(wasm, example('flat_panel'), s({ bedMm: [150, 150, 150] }));
+    const whole = buildMold(wasm, buildProject(wasm, example('flat_panel'), s()));
+    const split = buildMold(wasm, p);
+    // 206 × 256 mm on a 150 mm bed: 2 columns × 2 rows.
+    expect(split.parts.map((x) => x.name)).toEqual([
+      'Part 1 (row 1, column 1)',
+      'Part 2 (row 1, column 2)',
+      'Part 3 (row 2, column 1)',
+      'Part 4 (row 2, column 2)',
+    ]);
+    for (const part of split.parts) {
+      expect(part.mesh.size[0]).toBeLessThanOrEqual(150 - 4);
+      expect(part.mesh.size[1]).toBeLessThanOrEqual(150 - 4);
+      // Wider than half the mold: a tab reaches into the neighbour (or the neighbour's tab hole cut in).
+    }
+    // Tabs reach across both the vertical and the horizontal seam (the cell alone is 103 × 128 mm).
+    const [p1, , p3] = split.parts.map((x) => x.mesh.size);
+    expect(p1![0]).toBeGreaterThan(103 + 5); // row 1 column 1 has a tab on its right
+    expect(p3![1]).toBeGreaterThan(128 + 5); // row 2 column 1 has a tab on its top
+    expect(split.warnings.join(' ')).not.toMatch(/bigger than your printer bed/);
+    expect(split.notes.join(' ')).toContain('4 parts (2 rows of 2)');
+    // Only the tab clearance is lost.
+    expect(split.volumeMm3).toBeLessThan(whole.volumeMm3);
+    expect(split.volumeMm3).toBeGreaterThan(whole.volumeMm3 - 100);
+    split.parts.forEach((x, i) => save(`flat_panel-mold-part${i + 1}.stl`, toBinaryStl(x.mesh, x.name)));
   });
 
   it('refuses 3D shapes that are neither flat nor a lampshade', () => {

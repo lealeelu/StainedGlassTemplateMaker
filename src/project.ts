@@ -116,6 +116,5 @@ export function buildMold(wasm: ManifoldToplevel, p: GlassProject): Mold {
   if (!p.set.flat) {
     throw new Error('Molds are made for flat panels and lampshades. Other 3D shapes come in a later version.');
   }
-  const mesh = buildFlatMold(wasm, p.set, p.cut, p.settings);
-  return { parts: [{ name: 'Mold', mesh }], preview: mesh, volumeMm3: mesh.volumeMm3, warnings: mesh.warnings, notes: [] };
+  return buildFlatMold(wasm, p.set, p.cut, p.settings);
 }

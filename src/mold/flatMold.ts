@@ -3,10 +3,15 @@ import type { Vec2 } from '../geom/polygon';
 import type { CutPiece } from '../pattern/cutPieces';
 import type { PieceSet } from '../pieces/pieces';
 import { MIN_PRINTABLE_RIB_MM, ribWidth, type GlassSettings } from '../settings';
-import { toMoldMesh, type MoldMesh } from './mesh';
+import { toMoldMesh, type Mold, type MoldPart } from './mesh';
 import { textSize, textStrokes } from './strokeFont';
 
 export type { MoldMesh } from './mesh';
+
+/** Dovetail tabs that lock the parts of a split mold together (mm). */
+export const TAB = { neck: 10, head: 16, depth: 8, clearance: 0.15, spacing: 90, endGap: 14 };
+/** Room left clear all round the printer bed for the slicer (brims, skirts, rounding). */
+const BED_MARGIN = 4;
 
 /** Width of the engraved letter strokes: two lines of a 0.4 mm nozzle. */
 export const ENGRAVE_STROKE_MM = 0.8;
@@ -20,7 +25,7 @@ const MIN_LABEL_HEIGHT = 2.5;
  * Cells are the cut pieces plus the clearance, so ribs come out as wide as the foil gap minus
  * twice the clearance.
  */
-export function buildFlatMold(wasm: ManifoldToplevel, set: PieceSet, cut: CutPiece[], s: GlassSettings): MoldMesh {
+export function buildFlatMold(wasm: ManifoldToplevel, set: PieceSet, cut: CutPiece[], s: GlassSettings): Mold {
   const { CrossSection, Manifold } = wasm;
   const trash: { delete(): void }[] = [];
   const keep = <T extends { delete(): void }>(x: T): T => {
@@ -78,22 +83,10 @@ export function buildFlatMold(wasm: ManifoldToplevel, set: PieceSet, cut: CutPie
     const ribs = keep(keep(walls.extrude(s.ribHeightMm + 0.01)).translate([0, 0, s.baseThicknessMm - 0.01]));
     const mold: Manifold = keep(Manifold.union(keep(Manifold.difference(base, engraving)), ribs));
 
-    // Put the mold's corner at the origin, as slicers expect.
-    const b = mold.boundingBox();
-    const size: [number, number, number] = [b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]];
-
-    const [bx, by, bz] = s.bedMm;
-    const fits = (size[0] <= bx && size[1] <= by) || (size[0] <= by && size[1] <= bx);
-    if (!fits || size[2] > bz) {
-      warnings.push(
-        `The mold is ${Math.round(size[0])} × ${Math.round(size[1])} mm, bigger than your printer bed (${bx} × ${by} mm). Splitting molds into parts comes in a later version.`,
-      );
-    }
-
     const status = mold.status();
     if (status !== 'NoError') throw new Error(`Building the mold failed (${status}).`);
 
-    return toMoldMesh(mold, warnings);
+    return splitToBed(wasm, mold, outer, s, warnings, keep);
   } finally {
     for (const t of trash) t.delete();
   }
@@ -145,4 +138,130 @@ export function strokeShape(
     }
   }
   return CrossSection.union(parts);
+}
+
+/**
+ * Cuts the mold into a grid of parts that each fit the printer bed. Neighbouring parts lock
+ * together with dovetail tabs, placed only where there is mold all round the joint.
+ */
+export function splitToBed(
+  wasm: ManifoldToplevel,
+  mold: Manifold,
+  outer: CrossSection,
+  s: GlassSettings,
+  warnings: string[],
+  keep: <T extends { delete(): void }>(x: T) => T,
+): Mold {
+  const { CrossSection, Manifold } = wasm;
+  const b = mold.boundingBox();
+  const W = b.max[0] - b.min[0];
+  const H = b.max[1] - b.min[1];
+  const Z = b.max[2] - b.min[2];
+  const [bx, by, bz] = s.bedMm;
+  const fits = (w: number, h: number) => (w <= bx && h <= by) || (w <= by && h <= bx);
+  if (Z > bz) warnings.push(`The mold is ${Math.round(Z)} mm tall, more than your printer's ${bz} mm.`);
+
+  if (fits(W, H)) {
+    const mesh = toMoldMesh(mold, warnings);
+    return { parts: [{ name: 'Mold', mesh }], preview: mesh, volumeMm3: mesh.volumeMm3, warnings, notes: [] };
+  }
+
+  // Each part is one grid cell, plus tabs reaching into its neighbours.
+  const room = (bed: number) => Math.max(bed - BED_MARGIN - TAB.depth - TAB.clearance, 20);
+  const grid = (ux: number, uy: number) => [Math.ceil(W / ux), Math.ceil(H / uy)] as const;
+  const g1 = grid(room(bx), room(by));
+  const g2 = grid(room(by), room(bx));
+  const [nx, ny] = g1[0] * g1[1] <= g2[0] * g2[1] ? g1 : g2;
+  const xs = Array.from({ length: nx + 1 }, (_, i) => b.min[0] + (W * i) / nx);
+  const ys = Array.from({ length: ny + 1 }, (_, j) => b.min[1] + (H * j) / ny);
+
+  const rect = (x0: number, y0: number, x1: number, y1: number) =>
+    keep(
+      new CrossSection([
+        [
+          [x0, y0],
+          [x1, y0],
+          [x1, y1],
+          [x0, y1],
+        ],
+      ]),
+    );
+  /** A dovetail on the seam at `at` (x of a vertical seam, y of a horizontal one), pointing +x or +y. */
+  const dovetail = (vertical: boolean, at: number, along: number, grow = 0) => {
+    const { neck, head, depth } = TAB;
+    const pts: Vec2[] = [
+      [-0.5 - grow, -neck / 2 - grow],
+      [depth + grow, -head / 2 - grow],
+      [depth + grow, head / 2 + grow],
+      [-0.5 - grow, neck / 2 + grow],
+    ];
+    // Swapping the axes mirrors the shape: reverse it so it stays counter-clockwise (solid).
+    const ring = vertical ? pts.map(([u, v]) => [at + u, along + v] as Vec2) : pts.map(([u, v]) => [along + v, at + u] as Vec2).reverse();
+    return keep(new CrossSection([ring]));
+  };
+  /** Tab positions along a seam: evenly spaced, and only where mold surrounds the whole joint. */
+  const tabsOn = (vertical: boolean, at: number, from: number, to: number) => {
+    const span = to - from - 2 * TAB.endGap;
+    if (span <= 0) return [];
+    const count = Math.max(1, Math.floor(span / TAB.spacing));
+    const out: number[] = [];
+    for (let k = 0; k < count; k++) {
+      const along = from + TAB.endGap + (span * (k + 0.5)) / count;
+      const m = TAB.depth + 2;
+      const h = TAB.head / 2 + 2;
+      const box = vertical ? rect(at - m, along - h, at + m, along + h) : rect(along - h, at - m, along + h, at + m);
+      if (keep(CrossSection.intersection(box, outer)).area() >= box.area() - 1e-3) out.push(along);
+    }
+    return out;
+  };
+
+  // Tabs on each inner seam belong to the part on the low side (left or below).
+  const right = new Map<string, number[]>(); // "i,j" -> tabs on the right edge of cell (i, j)
+  const top = new Map<string, number[]>(); // "i,j" -> tabs on the top edge of cell (i, j)
+  for (let j = 0; j < ny; j++)
+    for (let i = 0; i < nx; i++) {
+      if (i < nx - 1) right.set(`${i},${j}`, tabsOn(true, xs[i + 1]!, ys[j]!, ys[j + 1]!));
+      if (j < ny - 1) top.set(`${i},${j}`, tabsOn(false, ys[j + 1]!, xs[i]!, xs[i + 1]!));
+    }
+
+  const pad = 5; // outer cells reach past the mold, so its edge isn't cut
+  const cells: { i: number; j: number; piece: Manifold }[] = [];
+  for (let j = ny - 1; j >= 0; j--)
+    for (let i = 0; i < nx; i++) {
+      const x0 = i === 0 ? xs[0]! - pad : xs[i]!;
+      const x1 = i === nx - 1 ? xs[nx]! + pad : xs[i + 1]!;
+      const y0 = j === 0 ? ys[0]! - pad : ys[j]!;
+      const y1 = j === ny - 1 ? ys[ny]! + pad : ys[j + 1]!;
+      const add = [rect(x0, y0, x1, y1)];
+      for (const t of right.get(`${i},${j}`) ?? []) add.push(dovetail(true, xs[i + 1]!, t));
+      for (const t of top.get(`${i},${j}`) ?? []) add.push(dovetail(false, ys[j + 1]!, t));
+      const cutAway: CrossSection[] = [];
+      for (const t of right.get(`${i - 1},${j}`) ?? []) cutAway.push(dovetail(true, xs[i]!, t, TAB.clearance));
+      for (const t of top.get(`${i},${j - 1}`) ?? []) cutAway.push(dovetail(false, ys[j]!, t, TAB.clearance));
+      let region = keep(CrossSection.union(add));
+      if (cutAway.length) region = keep(CrossSection.difference(region, keep(CrossSection.union(cutAway))));
+      const prism = keep(keep(region.extrude(Z + 2)).translate([0, 0, b.min[2] - 1]));
+      const piece = keep(Manifold.intersection(mold, prism));
+      if (!piece.isEmpty() && piece.volume() >= 1) cells.push({ i, j, piece });
+    }
+
+  const parts: MoldPart[] = cells.map(({ i, j, piece }, k) => ({
+    name: `Part ${k + 1} (row ${ny - j}, column ${i + 1})`,
+    mesh: toMoldMesh(piece),
+  }));
+  for (const [k, part] of parts.entries()) {
+    const [w, h] = part.mesh.size;
+    if (!fits(w, h)) {
+      warnings.push(`Part ${k + 1} is ${Math.round(w)} × ${Math.round(h)} mm, bigger than your printer bed (${bx} × ${by} mm).`);
+    }
+  }
+  const seams = [...right.values(), ...top.values()];
+  const noTab = seams.filter((t) => !t.length).length;
+  const notes = [
+    `Too big for your ${bx} × ${by} mm printer bed, so it prints in ${parts.length} parts (${ny} ${ny === 1 ? 'row' : 'rows'} of ${nx}). ` +
+      'Dovetail tabs lock neighbouring parts together: slide them in on a flat surface, then glue or tape the seams underneath.',
+  ];
+  if (noTab) notes.push(`${noTab} ${noTab === 1 ? 'seam has' : 'seams have'} no room for a tab: line those parts up by eye.`);
+  const preview = toMoldMesh(keep(Manifold.union(cells.map(({ i, j, piece }) => keep(piece.translate([i * 12, j * 12, 0]))))));
+  return { parts, preview, volumeMm3: cells.reduce((v, c) => v + c.piece.volume(), 0), warnings, notes };
 }
