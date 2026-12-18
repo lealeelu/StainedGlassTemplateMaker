@@ -182,7 +182,8 @@ def export_project(context, settings, prefs) -> ExportResult:
         raise ExportError('Blender did not write the OBJ file')
 
     dims, face_count, used = measure(context, objects)
-    results = checks.run_checks(context, objects, settings.flatness_tolerance_mm)
+    results = checks.run_checks(context, objects, settings.flatness_tolerance_mm,
+                                foil_gap_mm=settings.foil_gap_mm)
 
     # Material names as the exporter wrote them (it may replace characters such as spaces).
     written = read_mtl_names(mtl_path)

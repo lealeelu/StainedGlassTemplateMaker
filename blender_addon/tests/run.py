@@ -495,6 +495,78 @@ def test_levels_preview_and_trace(tmp):
     assert bpy.ops.stained_glass.reset_levels() == {'FINISHED'}
 
 
+def test_fix_model(tmp):
+    scene = reset_scene()
+    scene.unit_settings.length_unit = 'MILLIMETERS'
+    mm = checks.mm_per_unit(scene)
+    u = 1 / mm  # one mm in Blender units
+    verts = [(0, 0, 0), (100, 0, 0), (100, 100, 0), (0, 100, 0), (200, 0, 0), (200, 100, 0),
+             (100.05, 0, 0),  # a near-duplicate of point 1
+             (300, 300, 0),  # loose
+             (150, 150, 0), (150.5, 150, 0), (150, 150.5, 0),  # a 0.125 mm² speck
+             (50, 50, 0.3)]  # pulls the first face out of the plane a little
+    faces = [(0, 1, 11, 2, 3), (6, 5, 2)[::-1], (6, 4, 5), (8, 9, 10)]
+    me = bpy.data.meshes.new('panel')
+    me.from_pydata([tuple(c * u for c in v) for v in verts], [], faces)
+    ob = bpy.data.objects.new('panel', me)
+    scene.collection.objects.link(ob)
+    ob.location = (1, 2, 3)
+    ob.rotation_euler = (0.5, 0, 0)
+    ob.scale = (2, 2, 2)
+    bpy.context.view_layer.objects.active = ob
+    ob.select_set(True)
+    scene.stained_glass.export_scope = 'SELECTED'
+
+    assert bpy.ops.stained_glass.fix_model() == {'FINISHED'}
+    assert ob.matrix_world == ob.matrix_world.Identity(4)
+    me = ob.data
+    assert len(me.polygons) == 3, 'speck should be deleted'
+    assert len(me.vertices) == 7, f'{len(me.vertices)} points: duplicate merged, loose deleted'
+    normals = [p.normal for p in me.polygons]
+    assert all(n.dot(normals[0]) > 0.9999 for n in normals), 'all faces should face one way'
+    n = normals[0]
+    c = me.vertices[0].co
+    assert all(abs((v.co - c).dot(n)) < 1e-6 for v in me.vertices), 'panel should be flat'
+    area = sum(p.area for p in me.polygons) * mm * mm
+    assert abs(area - 4 * 17500) < 50, area  # 17500 mm² (the notch at point 11), scale 2 applied
+    assert bpy.ops.stained_glass.fix_model() == {'FINISHED'}  # running again is harmless
+
+
+def test_piece_checks_match_web(tmp):
+    scene = reset_scene()
+    scene.unit_settings.length_unit = 'MILLIMETERS'
+    u = 1 / checks.mm_per_unit(scene)
+    verts = [(0, 0, 0), (100, 0, 0), (100, 100, 0), (0, 100, 0),  # a good square
+             (100, 0, 0), (200, 0, 0), (200, 0.8, 0),  # a 0.8 mm sliver: narrow, sharp, vanishes
+             (0, 100, 0), (100, 100, 0), (100, 200, 0), (60, 200, 0), (50, 120, 0), (40, 200, 0),
+             (0, 200, 0)]  # a deep notch
+    faces = [(0, 1, 2, 3), (4, 5, 6), (7, 8, 9, 10, 11, 12, 13)]
+    me = bpy.data.meshes.new('p')
+    me.from_pydata([tuple(c * u for c in v) for v in verts], [], faces)
+    ob = bpy.data.objects.new('p', me)
+    scene.collection.objects.link(ob)
+    mat = bpy.data.materials.new('Glass')
+    me.materials.append(mat)
+    by_id = {r.id: r for r in checks.run_checks(bpy.context, [ob], 0.5)}
+    assert by_id['piece_narrow'].faces == {'p': [1]}
+    assert by_id['piece_sharp'].faces == {'p': [1]}
+    assert by_id['piece_vanishes'].faces == {'p': [1]}
+    assert by_id['piece_notch'].faces == {'p': [2]}
+    assert 'backwards' not in by_id
+
+    me.polygons[2].flip()
+    me.update()
+    bpy.context.view_layer.update()
+    by_id = {r.id: r for r in checks.run_checks(bpy.context, [ob], 0.5)}
+    assert by_id['backwards'].faces == {'p': [2]}
+    bpy.context.view_layer.objects.active = ob
+    ob.select_set(True)
+    scene.stained_glass.export_scope = 'SELECTED'
+    assert bpy.ops.stained_glass.select_problem(check_id='piece_notch') == {'FINISHED'}
+    bpy.ops.object.mode_set(mode='OBJECT')
+    assert [p.index for p in ob.data.polygons if p.select] == [2]
+
+
 def test_pieces_from_crossing_lines(tmp):
     square = np.array([[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]], float)
     # Two lines crossing in the middle, both overshooting the square a little.

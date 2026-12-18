@@ -15,7 +15,7 @@ from bpy.props import (
     StringProperty,
 )
 
-from . import checks, export, trace_ops
+from . import checks, export, fix_ops, trace_ops
 
 
 def get_prefs(context):
@@ -128,7 +128,8 @@ class SG_OT_check(bpy.types.Operator):
         if not objects:
             self.report({'WARNING'}, 'No mesh objects to check')
             return {'CANCELLED'}
-        store_results(s, checks.run_checks(context, objects, s.flatness_tolerance_mm))
+        store_results(s, checks.run_checks(context, objects, s.flatness_tolerance_mm,
+                                              foil_gap_mm=s.foil_gap_mm))
         return {'FINISHED'}
 
 
@@ -144,7 +145,8 @@ class SG_OT_select(bpy.types.Operator):
         s = context.scene.stained_glass
         objects = checks.target_objects(context, s.export_scope)
         # Without modifiers, so face numbers match what Edit Mode shows.
-        results = checks.run_checks(context, objects, s.flatness_tolerance_mm, use_modifiers=False)
+        results = checks.run_checks(context, objects, s.flatness_tolerance_mm, use_modifiers=False,
+                                     foil_gap_mm=s.foil_gap_mm)
         match = next((r for r in results if r.id == self.check_id), None)
         if match is None or match.count == 0:
             self.report({'INFO'}, 'Not found on the editable mesh (it may come from a modifier)')
@@ -205,7 +207,9 @@ class SG_PT_panel(bpy.types.Panel):
         box.prop(s, 'foil_gap_mm', text='Foil gap (mm)')
         box.prop(s, 'flatness_tolerance_mm', text='Flatness tolerance (mm)')
 
-        layout.operator(SG_OT_check.bl_idname, icon='CHECKMARK')
+        row = layout.row(align=True)
+        row.operator(SG_OT_check.bl_idname, icon='CHECKMARK')
+        row.operator(fix_ops.SG_OT_fix.bl_idname, icon='TOOL_SETTINGS')
         if s.checked:
             box = layout.box()
             col = box.column()
@@ -218,9 +222,10 @@ class SG_PT_panel(bpy.types.Panel):
             select_share = 0.7  # warnings put a Select button beside the text
             warnings = [r for r in s.check_results if r.severity == 'warning']
             for r in s.check_results:
-                if r.severity == 'warning':
+                if r.count:
                     split = col.split(factor=select_share)
-                    draw_wrapped(split, context, r.message, 'ERROR', text_width * select_share - icon_width)
+                    icon = 'ERROR' if r.severity == 'warning' else 'INFO'
+                    draw_wrapped(split, context, r.message, icon, text_width * select_share - icon_width)
                     op = split.operator(SG_OT_select.bl_idname, text='Select')
                     op.check_id = r.check_id
                 else:
@@ -243,6 +248,7 @@ classes = (
     trace_ops.SG_TraceSettings,
     SG_Settings,
     SG_OT_check,
+    fix_ops.SG_OT_fix,
     SG_OT_select,
     SG_OT_export,
     SG_PT_panel,

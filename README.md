@@ -63,6 +63,11 @@ If light lines go missing, lower **Line darkness** (or **Faint ends**) under Opt
 
 Then press **Make Pieces**. It fills every closed shape of the traced curve (or any selected curve) with one flat face per piece of glass, each with a placeholder glass color, and hides the curve. Glass can't have holes, so a shape sitting inside a piece (an eye, say) gets a line added from it to the surrounding lines. Pieces smaller than **Smallest piece** are merged into a neighbour. The pieces are see-through in the viewport so the photo behind shows any mistakes: fix them in Edit Mode (they still export as solid glass). The result is ready to check and export like any other model. Recolor the pieces by changing their materials.
 
+### Checking and fixing
+**Check Model** lists what the web page would warn about: faces that aren't flat or have no material, pieces narrower than 12 mm, corners sharper than 30°, deep inside corners, pieces too thin for the foil gap, and faces turned the other way (which make the page read a flat panel as a 3D shape). **Select** beside a problem selects those faces in Edit Mode so you can fix them by hand.
+
+**Fix Model** does the quick repairs: it applies location, rotation and scale, merges points closer than 0.1 mm, deletes loose points and edges and specks under 1 mm², turns every face the same way, and puts a flat panel's points exactly in one plane.
+
 ### Modelling tips
 - One face = one piece of glass. Faces with more than four sides are fine.
 - Glass is flat: keep every face flat (Mesh → Clean Up → Make Planar Faces helps).
