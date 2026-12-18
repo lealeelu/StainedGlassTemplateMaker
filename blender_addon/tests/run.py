@@ -17,7 +17,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 
 import stained_glass_export as sg  # noqa: E402
-from stained_glass_export import checks, export  # noqa: E402
+from stained_glass_export import checks, export, image_cleanup, image_trace, pieces2d  # noqa: E402
+
+import numpy as np  # noqa: E402
 
 
 def reset_scene():
@@ -255,6 +257,331 @@ def test_square_blend_matches_committed_export(tmp):
     assert got['dimensions_mm'] == [30.0, 0.0, 30.0]
     assert got['face_count'] == 1, 'only the selected Plane, not the visible Print Area boxes'
     assert got['materials'] == [{'name': 'Material.002', 'color': '#4239e7', 'opacity': 1.0}]
+
+
+def synthetic_notebook(h=1200, w=1600, spacing=60, tilt=0.02):
+    """A fake phone photo: uneven light, slightly tilted ruled lines, a drawn shape, shading, specks.
+
+    Returns (rgb float image, mask of the drawn lines)."""
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    paper = 0.92 - 0.25 * (xx / w) * (yy / h)  # darker toward one corner
+    dark = np.zeros((h, w), np.float32)
+    for k in range(-3, h // spacing + 4):  # ruled lines, as dark as the drawing
+        y = k * spacing + 20 + tilt * xx + 8 * np.sin(xx / w * 3)
+        dark = np.maximum(dark, 0.5 * (np.abs(yy - y) < 2))
+    drawn = np.zeros((h, w), bool)
+    drawn |= (np.abs(np.hypot(xx - 800, yy - 600) - 300) < 3)  # circle
+    drawn |= (np.abs(xx - 800) < 3) & (yy > 200) & (yy < 1000)  # vertical line, crosses ruled lines
+    drawn |= (np.abs(yy - 0.5 * xx - 100) < 3) & (xx > 200) & (xx < 700)  # diagonal
+    drawn |= (np.abs(yy - 627) < 3) & (xx > 300) & (xx < 1300)  # horizontal, between ruled lines
+    dark = np.maximum(dark, 0.6 * drawn)
+    shading = ((xx + yy) % 23 < 2) & (np.hypot(xx - 800, yy - 600) < 290)  # light hatching
+    dark = np.maximum(dark, 0.15 * shading)
+    dark[100:103, 1400:1403] = 0.7  # speck
+    gray = paper * (1 - dark)
+    return np.stack([gray] * 3, -1), drawn
+
+
+def test_cleanup_removes_ruled_lines_and_shading(tmp):
+    rgb, drawn = synthetic_notebook()
+    r = image_cleanup.cleanup(rgb)
+    assert r.ruled_lines >= 18, f'found {r.ruled_lines} ruled lines'
+    assert abs(r.ruled_spacing - 60) < 2, r.ruled_spacing
+    near = np.zeros_like(drawn)
+    for dy in range(-8, 9):
+        for dx in range(-8, 9):
+            near |= np.roll(np.roll(drawn, dy, 0), dx, 1)
+    stray = r.ink & ~near
+    assert stray.sum() < 0.002 * stray.size, f'{stray.sum()} ink pixels away from the drawing'
+    kept = (r.ink & drawn).sum() / drawn.sum()
+    assert kept > 0.9, f'only {kept:.0%} of the drawn lines kept'
+    assert not r.ink[95:108, 1395:1408].any(), 'speck not removed'
+    # The horizontal drawn line must survive even though it runs parallel to the ruled lines.
+    assert r.ink[620:635, 300:1300].any(0).mean() > 0.9
+
+
+def test_cleanup_plain_white_paper(tmp):
+    """No ruled lines: nothing to remove, and the drawing is untouched."""
+    h, w = 400, 500
+    yy, xx = np.mgrid[0:h, 0:w]
+    drawn = np.abs(np.hypot(xx - 250, yy - 200) - 120) < 3
+    r = image_cleanup.cleanup(np.where(drawn, 0.1, 0.95).astype(np.float32))
+    assert r.ruled_lines == 0
+    assert (r.ink == drawn).mean() > 0.995
+
+
+def test_label_components(tmp):
+    m = np.zeros((6, 8), bool)
+    m[0, 0:3] = m[1, 3] = True  # diagonal touch joins them
+    m[4:6, 5:8] = True
+    labels, n = image_cleanup.label(m)
+    assert n == 2
+    assert labels[0, 0] == labels[1, 3] != labels[5, 7]
+
+
+def draw_lines(h, w, segments, width=6):
+    """A bool mask with thick straight lines from (x0, y0) to (x1, y1)."""
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    m = np.zeros((h, w), bool)
+    for x0, y0, x1, y1 in segments:
+        d = np.array([x1 - x0, y1 - y0], np.float32)
+        L = np.hypot(*d)
+        t = np.clip(((xx - x0) * d[0] + (yy - y0) * d[1]) / L ** 2, 0, 1)
+        m |= np.hypot(xx - x0 - t * d[0], yy - y0 - t * d[1]) < width / 2
+    return m
+
+
+def line_ends(lines):
+    """Loose ends: line end points that no other line end or line passes within 2 px of."""
+    ends = [l[0] for l in lines] + [l[-1] for l in lines]
+    pts = np.vstack([image_trace.resample(l) for l in lines])
+    loose = 0
+    for e in ends:
+        d = np.hypot(*(pts - e).T)
+        if (d < 2).sum() < 3:  # only its own line's last point or two
+            loose += 1
+    return loose
+
+
+def test_trace_grid_closes_gap_and_extends_end(tmp):
+    # A square cut in four: the vertical divider has a 20 px break, the horizontal one stops
+    # 60 px short of the right side.
+    segs = [(50, 50, 450, 50), (450, 50, 450, 350), (450, 350, 50, 350), (50, 350, 50, 50),
+            (250, 50, 250, 190), (250, 210, 250, 350),  # broken divider
+            (50, 200, 390, 200)]  # stops short
+    ink = draw_lines(400, 500, segs)
+    r = image_trace.trace(ink, image_trace.TraceSettings(border=False, extend_ends=True, gap=30))
+    assert r.joined >= 1, 'the break in the divider was not closed'
+    assert line_ends(r.lines) == 0, f'{line_ends(r.lines)} loose ends'
+    pts = np.vstack([image_trace.resample(l) for l in r.lines])
+    assert np.abs(pts - [450, 200]).max(1).min() < 3, 'short line not carried on to the side'
+    assert np.abs(pts - [250, 200]).max(1).min() < 3, 'divider gap not bridged'
+    # Lines stay on the drawing.
+    for l in r.lines:
+        for x, y in image_trace.resample(l)[::5]:
+            assert ink[max(0, int(y) - 4):int(y) + 5, max(0, int(x) - 4):int(x) + 5].any() or \
+                abs(x - 450) < 3 or abs(y - 200) < 3 or abs(x - 250) < 3, (x, y)
+
+
+def test_trace_border_closes_open_lines(tmp):
+    ink = draw_lines(300, 300, [(60, 60, 240, 240), (60, 240, 240, 60)])  # an X, four open ends
+    r = image_trace.trace(ink, image_trace.TraceSettings())
+    assert r.border is not None
+    assert r.extended == 4 and r.loose == 0
+    assert line_ends(r.lines) == 0
+
+
+def test_trace_closed_loop_and_smoothing(tmp):
+    yy, xx = np.mgrid[0:300, 0:300]
+    ink = np.abs(np.hypot(xx - 150, yy - 150) - 100) < 4
+    r = image_trace.trace(ink, image_trace.TraceSettings(border=False))
+    assert len(r.lines) == 1
+    l = r.lines[0]
+    assert np.allclose(l[0], l[-1]), 'loop not closed'
+    radius = np.hypot(l[:, 0] - 150, l[:, 1] - 150)
+    assert np.abs(radius - 100).max() < 2.5, radius
+    assert len(l) < 120, f'{len(l)} points: not simplified'
+
+
+def save_png(path, rgb):
+    h, w = rgb.shape[:2]
+    img = bpy.data.images.new('synthetic', w, h)
+    px = np.ones((h, w, 4), np.float32)
+    px[..., :3] = rgb[::-1]
+    img.pixels.foreach_set(px.ravel())
+    img.filepath_raw = path
+    img.file_format = 'PNG'
+    img.save()
+    bpy.data.images.remove(img)
+
+
+def test_trace_operator_makes_curve_at_size(tmp):
+    scene = reset_scene()
+    rgb, _ = synthetic_notebook()
+    path = os.path.join(tmp, 'notebook.png')
+    save_png(path, rgb)
+    t = scene.stained_glass.trace
+    t.image_path = path
+    t.width_mm = 300
+    assert bpy.ops.stained_glass.trace_image() == {'FINISHED'}
+    traced = [o for o in scene.objects if o.type == 'CURVE']
+    assert len(traced) == 1
+    ob = traced[0]
+    assert len(ob.data.splines) > 5
+    co = np.array([p.co[:3] for s in ob.data.splines for p in s.points])
+    mm = co * checks.mm_per_unit(scene)
+    assert abs(mm[:, 0].min()) < 0.01 and abs(mm[:, 0].max() - 300) < 0.01, 'width not 300 mm'
+    assert np.abs(mm[:, 1]).max() < 1e-6, 'not flat on the XZ plane'
+    assert any(o.type == 'EMPTY' and o.empty_display_type == 'IMAGE' for o in scene.objects)
+    assert 'notebook lines removed' in t.last_report, t.last_report
+
+    # Tracing again replaces the last trace rather than piling up copies.
+    assert bpy.ops.stained_glass.trace_image() == {'FINISHED'}
+    assert len([o for o in scene.objects if o.type == 'CURVE']) == 1
+    assert len([o for o in scene.objects if o.type == 'EMPTY']) == 1
+
+
+def test_trace_operator_needs_an_image(tmp):
+    scene = reset_scene()
+    scene.stained_glass.trace.image_path = os.path.join(tmp, 'missing.png')
+    try:
+        bpy.ops.stained_glass.trace_image()
+    except RuntimeError as e:
+        assert 'Choose a drawing' in str(e)
+    else:
+        raise AssertionError('expected an error')
+
+
+def piece_areas(r):
+    return sorted(round(abs(pieces2d._signed_area(r.vertices[f])), 3) for f in r.faces)
+
+
+def assert_tiles(r, total):
+    """Pieces are simple, counter-clockwise, and cover the area exactly once."""
+    for f in r.faces:
+        assert len(set(f)) == len(f), 'piece passes through a point twice'
+        assert pieces2d._signed_area(r.vertices[f]) > 0, 'piece not counter-clockwise'
+    got = sum(piece_areas(r))
+    assert abs(got - total) < 1e-6 * max(1, total), (got, total)
+
+
+def test_clean_lines_merges_and_deletes_loose(tmp):
+    square = [[0, 0], [10, 0], [10, 10], [0, 10], [0, 0.05]]  # ends 0.05 apart
+    tail = [[10, 5], [14, 5]]  # loose: one free end
+    scrap = [[3, 3], [4, 4]]  # loose: both ends free
+    lines, merged, loose = pieces2d.clean_lines([square, tail, scrap], 0.1)
+    assert merged >= 1 and loose == 3, (merged, loose)
+    pts = np.vstack(lines)
+    assert pts[:, 0].max() <= 10 + 1e-9, 'tail should be deleted'
+    assert not any(np.allclose(p, [3, 3]) for p in pts), 'scrap should be deleted'
+    ends = [tuple(l[0]) for l in lines] + [tuple(l[-1]) for l in lines]
+    assert all(ends.count(e) >= 2 for e in ends), 'every line end should meet another'
+
+
+def test_pieces_from_crossing_lines(tmp):
+    square = np.array([[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]], float)
+    # Two lines crossing in the middle, both overshooting the square a little.
+    r = pieces2d.make_pieces([square, [[5, -1], [5, 11]], [[-1, 5], [11, 5]]], snap=0.1, min_area=0)
+    assert piece_areas(r) == [25, 25, 25, 25]
+    assert_tiles(r, 100)
+    assert r.dangling > 0, 'overshoots should be dropped'
+
+
+def test_pieces_line_stopping_just_short_snaps(tmp):
+    square = np.array([[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]], float)
+    r = pieces2d.make_pieces([square, [[5, 0.05], [5, 9.95]]], snap=0.1, min_area=0)
+    assert piece_areas(r) == [50, 50]
+
+
+def test_pieces_island_gets_two_bridges(tmp):
+    square = np.array([[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]], float)
+    eye = np.array([[4, 4], [6, 4], [6, 6], [4, 6], [4, 4]], float)
+    r = pieces2d.make_pieces([square, eye], snap=0.1, min_area=0)
+    assert r.bridges == 1
+    assert len(r.faces) == 3, piece_areas(r)  # the eye, and the square split in two round it
+    assert 4 in piece_areas(r)
+    assert_tiles(r, 100)
+
+
+def test_pieces_shape_on_a_single_line_is_braced(tmp):
+    square = np.array([[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]], float)
+    eye = np.array([[4, 4], [6, 4], [6, 6], [4, 6], [4, 4]], float)
+    stalk = np.array([[5, 0], [5, 4]], float)  # joins the eye to the bottom edge only
+    r = pieces2d.make_pieces([square, eye, stalk], snap=0.1, min_area=0)
+    assert len(r.faces) == 3, piece_areas(r)
+    assert_tiles(r, 100)
+
+
+def test_pieces_touching_at_a_point_and_slivers(tmp):
+    square = np.array([[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]], float)
+    diamond = np.array([[5, 0], [7, 2], [5, 4], [3, 2], [5, 0]], float)  # touches the edge at a point
+    sliver = np.array([[0, 8], [10, 8.05]], float)
+    sliver2 = np.array([[0, 8.02], [10, 8.1]], float)
+    r = pieces2d.make_pieces([square, diamond, sliver, sliver2], snap=0.001, min_area=1.0)
+    assert_tiles(r, 100)
+    assert min(piece_areas(r)) >= 1.0, piece_areas(r)
+    assert 8 in [round(a) for a in piece_areas(r)], 'diamond missing'
+    assert r.merged >= 1
+
+
+def test_pieces_y_down_coordinates(tmp):
+    """Image coordinates (y down) give the same pieces, still counter-clockwise."""
+    square = np.array([[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]], float)
+    flip = lambda l: np.asarray(l, float) * [1, -1]
+    r = pieces2d.make_pieces([flip(square), flip([[5, -1], [5, 11]])], snap=0.1, min_area=0)
+    assert piece_areas(r) == [50, 50]
+    assert_tiles(r, 100)
+
+
+def test_make_pieces_operator_exports_clean(tmp):
+    scene = reset_scene()
+    scene.unit_settings.length_unit = 'MILLIMETERS'
+    rgb, _ = synthetic_notebook()
+    path = os.path.join(tmp, 'notebook.png')
+    save_png(path, rgb)
+    t = scene.stained_glass.trace
+    t.image_path = path
+    t.width_mm = 300
+    assert bpy.ops.stained_glass.trace_image() == {'FINISHED'}
+    traced = bpy.context.active_object
+    assert traced.display_type == 'BOUNDS'
+    assert bpy.ops.stained_glass.make_pieces() == {'FINISHED'}, t.last_report
+    ob = bpy.context.active_object
+    assert ob.type == 'MESH' and ob.get('stained_glass_pieces')
+    # The drawing: a circle crossed by a vertical, a horizontal and a diagonal line, in a border.
+    n = len(ob.data.polygons)
+    assert 8 <= n <= 20, f'{n} pieces'
+    assert all(abs(p.normal.y + 1) < 1e-6 for p in ob.data.polygons), 'faces should face -Y'
+    total = sum(p.area for p in ob.data.polygons) * checks.mm_per_unit(scene) ** 2
+    dims = np.array(ob.dimensions) * checks.mm_per_unit(scene)
+    assert abs(dims[0] - 300) < 0.5 and dims[1] < 1e-6, dims
+    assert abs(total - dims[0] * dims[2]) < 1.0, 'pieces should tile the panel'
+    # Neighbours differ in colour.
+    mats = [p.material_index for p in ob.data.polygons]
+    edge_faces = {}
+    for p in ob.data.polygons:
+        for k in p.edge_keys:
+            edge_faces.setdefault(k, []).append(p.index)
+    assert all(mats[a] != mats[b] for fs in edge_faces.values() if len(fs) == 2 for a, b in [fs])
+
+    # See-through in the viewport, opaque in the export.
+    assert all(abs(m.diffuse_color[3] - 0.5) < 1e-6 for m in ob.data.materials)
+    assert all(m.node_tree.nodes['Principled BSDF'].inputs['Alpha'].is_linked for m in ob.data.materials)
+    assert all(export.material_color(m)[1] == 1.0 for m in ob.data.materials)
+
+    s = scene.stained_glass
+    s.export_scope = 'SELECTED'
+    results = checks.run_checks(bpy.context, [ob], s.flatness_tolerance_mm)
+    assert not [r for r in results if r.severity == 'warning'], [r.message for r in results]
+    result = export_to(tmp, scene, project_name='traced', add_timestamp=False)
+    assert result.face_count == n
+
+    # Make Pieces again replaces the pieces; a new trace removes them.
+    traced = next(o for o in scene.objects if o.type == 'CURVE')
+    traced.hide_set(False)
+    bpy.context.view_layer.objects.active = traced
+    assert bpy.ops.stained_glass.make_pieces() == {'FINISHED'}
+    assert len([o for o in scene.objects if o.type == 'MESH']) == 1
+    assert bpy.ops.stained_glass.trace_image() == {'FINISHED'}
+    assert not [o for o in scene.objects if o.type == 'MESH']
+
+
+def test_cleanup_on_personal_examples(tmp):
+    """Runs on the drawings in "My examples" when they exist (they are not in the repo)."""
+    folder = os.path.join(HERE, '..', '..', 'My examples')
+    for name in ('bear.jpg', 'bird.jpg'):
+        path = os.path.join(folder, name)
+        if not os.path.exists(path):
+            continue
+        img = bpy.data.images.load(path)
+        w, h = img.size
+        px = np.empty(w * h * 4, np.float32)
+        img.pixels.foreach_get(px)
+        rgb = px.reshape(h, w, 4)[::-1, :, :3]
+        r = image_cleanup.cleanup(rgb)
+        assert r.ruled_lines > 10, f'{name}: {r.ruled_lines} ruled lines'
+        share = r.ink.mean()
+        assert 0.005 < share < 0.06, f'{name}: {share:.1%} of the page is ink'
 
 
 def main():

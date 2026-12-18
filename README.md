@@ -48,6 +48,19 @@ Each export writes `<folder>/<name>/<name>.obj`, `.mtl` and `.sg.json`. The mode
 
 **Check Model** lists faces that aren't flat, faces with no material and zero-area faces. **Select** next to a problem selects those faces in Edit Mode.
 
+### Tracing a drawing
+
+The **Trace Drawing** panel (in the same tab) turns a photo or scan of a line drawing into curves on the front (XZ) plane:
+
+1. Choose the image, set the finished **Width** in mm (border included) and press **Trace Drawing**.
+2. The lines arrive as one curve object, with the photo behind it for comparison. Tracing again replaces the last trace.
+
+Along the way it evens out the lighting, removes notebook ruled lines, drops light shading and specks, joins small gaps, and carries lines that stop in the open on to the next line or the border so every piece is closed. Photos over 3000 px are scaled down first.
+
+If light lines go missing, lower **Line darkness** (or **Faint ends**) under Options. If shading comes through as lines, raise it. Darkening faint lines on paper before taking the photo works best of all.
+
+Then press **Make Pieces**. It fills every closed shape of the traced curve (or any selected curve) with one flat face per piece of glass, each with a placeholder glass color, and hides the curve. Glass can't have holes, so a shape sitting inside a piece (an eye, say) gets a line added from it to the surrounding lines. Pieces smaller than **Smallest piece** are merged into a neighbour. The pieces are see-through in the viewport so the photo behind shows any mistakes: fix them in Edit Mode (they still export as solid glass). The result is ready to check and export like any other model. Recolor the pieces by changing their materials.
+
 ### Modelling tips
 - One face = one piece of glass. Faces with more than four sides are fine.
 - Glass is flat: keep every face flat (Mesh → Clean Up → Make Planar Faces helps).

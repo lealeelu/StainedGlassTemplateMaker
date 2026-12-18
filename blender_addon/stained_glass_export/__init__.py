@@ -15,7 +15,7 @@ from bpy.props import (
     StringProperty,
 )
 
-from . import checks, export
+from . import checks, export, trace_ops
 
 
 def get_prefs(context):
@@ -103,6 +103,7 @@ class SG_Settings(bpy.types.PropertyGroup):
         default=0.5, min=0.0, max=10.0, precision=2, step=5)
     check_results: CollectionProperty(type=SG_CheckItem)
     checked: BoolProperty(default=False)
+    trace: PointerProperty(type=trace_ops.SG_TraceSettings)
 
 
 def store_results(settings, results):
@@ -239,11 +240,15 @@ class SG_PT_panel(bpy.types.Panel):
 classes = (
     SG_Preferences,
     SG_CheckItem,
+    trace_ops.SG_TraceSettings,
     SG_Settings,
     SG_OT_check,
     SG_OT_select,
     SG_OT_export,
     SG_PT_panel,
+    trace_ops.SG_OT_trace,
+    trace_ops.SG_OT_make_pieces,
+    trace_ops.SG_PT_trace,
 )
 
 

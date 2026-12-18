@@ -14,7 +14,7 @@ license = ["SPDX:GPL-3.0-or-later"]
 tags = ["Import-Export"]
 
 [permissions]
-files = "Write the exported model files to the chosen folder"
+files = "Read drawings to trace and write exported model files"
 
 [build]
 paths_exclude_pattern = ["__pycache__/", "*.pyc"]
