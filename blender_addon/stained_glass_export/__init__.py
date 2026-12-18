@@ -246,6 +246,7 @@ classes = (
     SG_OT_select,
     SG_OT_export,
     SG_PT_panel,
+    trace_ops.SG_OT_reset_levels,
     trace_ops.SG_OT_trace,
     trace_ops.SG_OT_make_pieces,
     trace_ops.SG_PT_trace,
@@ -256,9 +257,13 @@ def register():
     for cls in classes:
         bpy.utils.register_class(cls)
     bpy.types.Scene.stained_glass = PointerProperty(type=SG_Settings)
+    bpy.app.handlers.save_pre.append(trace_ops._pack_levels)
 
 
 def unregister():
+    if trace_ops._pack_levels in bpy.app.handlers.save_pre:
+        bpy.app.handlers.save_pre.remove(trace_ops._pack_levels)
+    trace_ops.free_previews()
     del bpy.types.Scene.stained_glass
     for cls in reversed(classes):
         bpy.utils.unregister_class(cls)

@@ -344,3 +344,40 @@ def cleanup(rgb, settings=None):
     if fits:
         dark, band = remove_ruled_lines(dark, fits)
     return CleanupResult(dark, ink_mask(dark, settings, band, spacing), len(fits), spacing)
+
+
+def apply_levels(rgb, black=0.0, white=1.0, gamma=1.0):
+    """Levels, as in a photo editor: values at or below black become 0, at or above white
+    become 1, and gamma above 1 lightens the midtones (below 1 darkens them)."""
+    if black <= 0.0 and white >= 1.0 and gamma == 1.0:
+        return rgb
+    white = max(white, black + 1e-3)
+    t = np.clip((rgb - black) / (white - black), 0.0, 1.0)
+    return t if gamma == 1.0 else t ** (1.0 / gamma)
+
+
+def histogram_image(gray, black, white, gamma, width=256, height=96):
+    """A levels graph as an RGBA float image (bottom row first): the brightness histogram,
+    the range clipped to black or white shaded, and markers for black, midtone and white."""
+    counts, _ = np.histogram(gray, bins=width, range=(0.0, 1.0))
+    peak = np.sort(counts)[-max(3, width // 50)]  # ignore the paper's spike or a few outliers
+    # Square root, so the few dark pixels of the lines show next to the paper.
+    bars = np.minimum(np.sqrt(counts / max(peak, 1)), 1.0) * (height - 2)
+    img = np.empty((height, width, 4), np.float32)
+    img[:] = (0.16, 0.16, 0.16, 1.0)
+    rows = np.arange(height)[:, None]
+    x = (np.arange(width) + 0.5) / width
+    clipped = (x < black) | (x > white)
+    img[(rows < bars[None]) & ~clipped[None]] = (0.82, 0.82, 0.82, 1.0)
+    img[(rows < bars[None]) & clipped[None]] = (0.45, 0.45, 0.45, 1.0)
+    img[:, clipped, :3] *= 0.7
+    mid = black + (white - black) * 0.5 ** gamma
+
+    def mark(v, colour):
+        c = int(np.clip(round(v * (width - 1)), 0, width - 1))
+        img[:, max(c - 1, 0):c + 1] = colour
+
+    mark(black, (0.0, 0.0, 0.0, 1.0))
+    mark(mid, (0.5, 0.5, 0.5, 1.0))
+    mark(white, (1.0, 1.0, 1.0, 1.0))
+    return img

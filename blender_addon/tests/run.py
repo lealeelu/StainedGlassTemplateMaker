@@ -17,7 +17,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 
 import stained_glass_export as sg  # noqa: E402
-from stained_glass_export import checks, export, image_cleanup, image_trace, pieces2d  # noqa: E402
+from stained_glass_export import checks, export, image_cleanup, image_trace, pieces2d, trace_ops  # noqa: E402
 
 import numpy as np  # noqa: E402
 
@@ -456,6 +456,43 @@ def test_clean_lines_merges_and_deletes_loose(tmp):
     assert not any(np.allclose(p, [3, 3]) for p in pts), 'scrap should be deleted'
     ends = [tuple(l[0]) for l in lines] + [tuple(l[-1]) for l in lines]
     assert all(ends.count(e) >= 2 for e in ends), 'every line end should meet another'
+
+
+def test_levels(tmp):
+    grey = np.array([[0.1, 0.3, 0.5, 0.9]], np.float32)[..., None].repeat(3, 2)
+    out = image_cleanup.apply_levels(grey, 0.2, 0.8, 1.0)[0, :, 0]
+    assert np.allclose(out, [0, 1 / 6, 0.5, 1]), out
+    assert image_cleanup.apply_levels(grey, 0, 1, 2.0)[0, 2, 0] > 0.5  # gamma > 1 lightens
+    assert image_cleanup.apply_levels(grey) is grey
+    g = image_cleanup.histogram_image(grey[..., 0], 0.2, 0.8, 1.0)
+    assert g.shape == (96, 256, 4)
+
+
+def test_levels_preview_and_trace(tmp):
+    scene = reset_scene()
+    scene.unit_settings.length_unit = 'MILLIMETERS'
+    rgb, _ = synthetic_notebook()
+    path = os.path.join(tmp, 'levels.png')
+    save_png(path, rgb)
+    t = scene.stained_glass.trace
+    t.width_mm = 300
+    t.image_path = path  # shows the drawing before tracing
+    previews = [o for o in scene.objects if o.get('levels_preview')]
+    assert len(previews) == 1
+    img = previews[0].data
+    before = np.array(img.pixels[:]).reshape(img.size[1], img.size[0], 4)[..., 0].mean()
+    t.level_white = 0.6  # paper turns white, so the picture gets lighter
+    after = np.array(img.pixels[:]).reshape(img.size[1], img.size[0], 4)[..., 0].mean()
+    assert after > before + 0.01, (before, after)
+    trace_ops.histogram_icon(t)  # (headless Blender has no icons, so its id is 0)
+    assert trace_ops._graph_key[0] is not None, "levels graph not drawn"
+    assert bpy.ops.stained_glass.trace_image() == {'FINISHED'}, t.last_report
+    assert not [o for o in scene.objects if o.get('levels_preview')], 'trace replaces the preview'
+    ref = [o for o in scene.objects if o.type == 'EMPTY']
+    assert len(ref) == 1 and ref[0].data == img, 'the photo behind shows the levels'
+    t.level_white = 1.0
+    assert len([o for o in scene.objects if o.type == 'EMPTY']) == 1
+    assert bpy.ops.stained_glass.reset_levels() == {'FINISHED'}
 
 
 def test_pieces_from_crossing_lines(tmp):

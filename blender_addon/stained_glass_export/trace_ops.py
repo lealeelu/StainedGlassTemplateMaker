@@ -10,16 +10,35 @@ from bpy.props import BoolProperty, FloatProperty, PointerProperty, StringProper
 
 from . import checks, image_cleanup, image_trace, pieces2d
 
+PREVIEW_SIDE = 1200  # px; the levels preview is scaled down to this for speed
 MAX_SIDE = 3000  # px; larger photos are scaled down first: plenty for lead lines, and quicker
 TRACE_TAG = 'stained_glass_trace'  # custom property marking objects a trace made
+LEVELS_TAG = 'stained_glass_levels'  # the levelled copy of the drawing shown in the viewport
+
+
+def _levels_changed(self, context):
+    update_levels_preview(context.scene)
 
 
 class SG_TraceSettings(bpy.types.PropertyGroup):
     image_path: StringProperty(
-        name='Drawing', description='Photo or scan of a line drawing', subtype='FILE_PATH')
+        name='Drawing', description='Photo or scan of a line drawing', subtype='FILE_PATH',
+        update=_levels_changed)
     width_mm: FloatProperty(
         name='Width', description='Width of the finished panel, border included', default=400.0,
-        min=10.0, max=5000.0, precision=0, step=1000)
+        min=10.0, max=5000.0, precision=0, step=1000, update=_levels_changed)
+    level_black: FloatProperty(
+        name='Black', description='Everything this dark or darker becomes black: raise it to '
+        'darken light pencil lines', default=0.0, min=0.0, max=1.0, precision=2, step=1,
+        subtype='FACTOR', update=_levels_changed)
+    level_white: FloatProperty(
+        name='White', description='Everything this light or lighter becomes white: lower it to '
+        'clear grey paper, shading and smudges', default=1.0, min=0.0, max=1.0, precision=2,
+        step=1, subtype='FACTOR', update=_levels_changed)
+    level_gamma: FloatProperty(
+        name='Midtones', description='Above 1 lightens the greys (drops shading), below 1 '
+        'darkens them (strengthens faint lines)', default=1.0, min=0.1, max=10.0, precision=2,
+        step=5, update=_levels_changed)
     remove_ruled: BoolProperty(
         name='Remove notebook lines', description='Find and remove the ruled lines of lined paper',
         default=True)
@@ -80,6 +99,113 @@ def shrink(rgb, max_side=MAX_SIDE):
     return rgb[:h, :w].reshape(h // f, f, w // f, f, -1).min((1, 3)), f
 
 
+_cache = {}  # path -> (image, preview-size rgb, grey); only the last drawing is kept
+_previews = None  # bpy.utils.previews collection holding the levels graph
+_graph_key = [None]  # what the graph was last drawn for
+
+
+def levels_of(t):
+    return t.level_black, t.level_white, t.level_gamma
+
+
+def _drawing(path):
+    if path not in _cache:
+        img, rgb = load_pixels(path)
+        small, _ = shrink(rgb, PREVIEW_SIDE)
+        _cache.clear()
+        _cache[path] = (img, small, small.mean(2))
+    return _cache[path]
+
+
+def histogram_icon(t):
+    """icon_id of the levels graph for the current drawing, or 0."""
+    global _previews
+    path = bpy.path.abspath(t.image_path)
+    if not t.image_path or not os.path.isfile(path):
+        return 0
+    if path not in _cache:
+        # Panels may not load images while drawing (after opening a file, say): do it just after.
+        scene = bpy.context.scene
+        bpy.app.timers.register(lambda: update_levels_preview(scene), first_interval=0.01)
+        return 0
+    _, _, grey = _cache[path]
+    if _previews is None:
+        import bpy.utils.previews as previews
+        _previews = previews.new()
+    pv = _previews.get('levels') or _previews.new('levels')
+    key = (path, *levels_of(t))
+    if _graph_key[0] != key:
+        g = image_cleanup.histogram_image(grey, *levels_of(t))
+        pv.image_size = (g.shape[1], g.shape[0])
+        pv.image_pixels_float = g.ravel()
+        _graph_key[0] = key
+    return pv.icon_id
+
+
+def free_previews():
+    global _previews
+    if _previews is not None:
+        import bpy.utils.previews as previews
+        previews.remove(_previews)
+        _previews = None
+    _graph_key[0] = None
+    _cache.clear()
+
+
+def levels_image(name, rgb):
+    """The image datablock showing the levelled drawing, made or resized to fit rgb."""
+    h, w = rgb.shape[:2]
+    img = next((i for i in bpy.data.images if i.get(LEVELS_TAG)), None)
+    if img is not None and tuple(img.size) != (w, h):
+        bpy.data.images.remove(img)
+        img = None
+    if img is None:
+        img = bpy.data.images.new(name, w, h, alpha=False)
+        img[LEVELS_TAG] = True
+    px = np.ones((h, w, 4), np.float32)
+    px[..., :3] = rgb[::-1]
+    img.pixels.foreach_set(px.ravel())
+    img.update()
+    return img
+
+
+def update_levels_preview(scene):
+    """Shows the drawing with its levels applied in the viewport: behind the traced lines once
+    traced, before that on its own, so the effect of the sliders can be judged first."""
+    t = scene.stained_glass.trace
+    path = bpy.path.abspath(t.image_path)
+    if not t.image_path or not os.path.isfile(path):
+        return
+    try:
+        src, small, _ = _drawing(path)
+    except (RuntimeError, ValueError):
+        return
+    name = f'{os.path.splitext(os.path.basename(path))[0]} (levels)'
+    img = levels_image(name, image_cleanup.apply_levels(small, *levels_of(t)))
+    shown = [o for o in scene.objects if o.type == 'EMPTY' and o.data == img]
+    if not shown:
+        # Not traced yet: stand the photo up where the panel will be, its width the panel's.
+        ob = bpy.data.objects.new(name, None)
+        ob.empty_display_type = 'IMAGE'
+        ob.data = img
+        ob.rotation_euler = (np.pi / 2, 0, 0)
+        ob.color[3] = 0.75
+        ob.use_empty_image_alpha = True
+        ob.hide_select = True
+        ob[TRACE_TAG] = True  # a trace replaces it
+        ob['levels_preview'] = True
+        scene.collection.objects.link(ob)
+        shown = [ob]
+    for ob in shown:
+        if ob.get('levels_preview'):
+            h, w = small.shape[:2]
+            width = t.width_mm / checks.mm_per_unit(scene)
+            ob.empty_display_size = width * max(1.0, h / w)  # the longer side
+            ob.location = (width / 2, 1.0 / checks.mm_per_unit(scene), width * h / w / 2)
+    for area in getattr(bpy.context.screen, 'areas', ()):
+        area.tag_redraw()
+
+
 def remove_previous(scene):
     for ob in list(scene.objects):
         if ob.get(TRACE_TAG):
@@ -132,6 +258,7 @@ def run_trace(context, t):
     img, rgb = load_pixels(path)
     full_h, full_w = rgb.shape[:2]
     small, f = shrink(rgb)
+    small = image_cleanup.apply_levels(small, *levels_of(t))
 
     cs = image_cleanup.CleanupSettings(
         strong=t.strong, weak=min(t.weak, t.strong), remove_ruled=t.remove_ruled)
@@ -169,6 +296,10 @@ def run_trace(context, t):
     curve.display_type = 'BOUNDS'
     if t.show_reference:
         # The reference is the full photo; f shrunken px per full px keeps it lined up.
+        # The levelled copy, so moving the sliders later still shows behind the lines.
+        _, preview, _ = _drawing(path)
+        img = levels_image(f'{os.path.splitext(img.name)[0]} (levels)',
+                           image_cleanup.apply_levels(preview, *levels_of(t)))
         make_reference(context, img, (full_h / f, full_w / f), to_blender, mm_to_bu, s_mm)
     curve.select_set(True)
     context.view_layer.objects.active = curve
@@ -364,6 +495,18 @@ class SG_OT_make_pieces(bpy.types.Operator):
         return {'FINISHED'}
 
 
+class SG_OT_reset_levels(bpy.types.Operator):
+    bl_idname = 'stained_glass.reset_levels'
+    bl_label = 'Reset Levels'
+    bl_description = 'Put the drawing back as it was photographed'
+    bl_options = {'REGISTER', 'UNDO'}
+
+    def execute(self, context):
+        t = context.scene.stained_glass.trace
+        t.level_black, t.level_white, t.level_gamma = 0.0, 1.0, 1.0
+        return {'FINISHED'}
+
+
 class SG_OT_trace(bpy.types.Operator):
     bl_idname = 'stained_glass.trace_image'
     bl_label = 'Trace Drawing'
@@ -402,6 +545,16 @@ class SG_PT_trace(bpy.types.Panel):
         layout = self.layout
         t = context.scene.stained_glass.trace
         layout.prop(t, 'image_path', text='')
+        icon = histogram_icon(t)
+        if icon:
+            box = layout.box()
+            box.label(text='Levels')
+            box.template_icon(icon_value=icon, scale=5.0)
+            col = box.column(align=True)
+            col.prop(t, 'level_black', slider=True)
+            col.prop(t, 'level_gamma')
+            col.prop(t, 'level_white', slider=True)
+            box.operator(SG_OT_reset_levels.bl_idname, icon='LOOP_BACK')
         layout.prop(t, 'width_mm', text='Width (mm)')
         layout.prop(t, 'remove_ruled')
 
@@ -434,4 +587,11 @@ class SG_PT_trace(bpy.types.Panel):
             draw_wrapped(layout, context, t.last_report, 'INFO', context.region.width - 70 * ui)
 
 
-classes = (SG_TraceSettings, SG_OT_trace, SG_OT_make_pieces, SG_PT_trace)
+classes = (SG_TraceSettings, SG_OT_reset_levels, SG_OT_trace, SG_OT_make_pieces, SG_PT_trace)
+
+
+@bpy.app.handlers.persistent
+def _pack_levels(*_):
+    for img in bpy.data.images:
+        if img.get(LEVELS_TAG) and img.is_dirty:
+            img.pack()

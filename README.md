@@ -55,6 +55,8 @@ The **Trace Drawing** panel (in the same tab) turns a photo or scan of a line dr
 1. Choose the image, set the finished **Width** in mm (border included) and press **Trace Drawing**.
 2. The lines arrive as one curve object, with the photo behind it for comparison. Tracing again replaces the last trace.
 
+Once a drawing is chosen it appears in the viewport with a **Levels** graph and sliders above the trace settings: raise **Black** to darken light pencil, lower **White** to clear grey paper and shading, and drag **Midtones** in between. The picture in the viewport follows the sliders, so you can see the result before tracing, and the trace uses the adjusted drawing.
+
 Along the way it evens out the lighting, removes notebook ruled lines, drops light shading and specks, joins small gaps, and carries lines that stop in the open on to the next line or the border so every piece is closed. Photos over 3000 px are scaled down first.
 
 If light lines go missing, lower **Line darkness** (or **Faint ends**) under Options. If shading comes through as lines, raise it. Darkening faint lines on paper before taking the photo works best of all.
