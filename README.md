@@ -39,10 +39,12 @@ The Blender scripts look for Blender on `PATH`, then in the standard install fol
 
 ## Blender add-on
 
-1. Run `npm run build:addon`.
-2. In Blender (4.2 or newer): **Edit → Preferences → Get Extensions → ⌄ → Install from Disk…** and choose the zip from `build/`. Or drag the zip into the Blender window.
+1. Download the zip: from the **Blender add-on** link on the web page (always the latest version) or from the repo's **Releases** page (numbered versions). Or build it yourself with `npm run build:addon`, which puts it in `build/`.
+2. In Blender (4.2 or newer): **Edit → Preferences → Get Extensions → ⌄ → Install from Disk…** and choose the zip. Or drag the zip into the Blender window.
 3. In the 3D viewport, press **N** and open the **Stained Glass** tab.
 4. Pick an output folder (remembered for all .blend files), select your model and press **Export for Stained Glass**.
+
+To publish a numbered release, raise `version` in `blender_manifest.toml`, commit and push, then push a matching tag: `git tag v0.2.0 && git push origin v0.2.0`. GitHub builds the zip and attaches it to the release.
 
 Each export writes `<folder>/<name>/<name>.obj`, `.mtl` and `.sg.json`. The model is scaled so 1 unit = 1 mm. Each face stays one piece (no triangles), and the glass colors come from each material's base color.
 

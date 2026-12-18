@@ -30,6 +30,9 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      # The Blender add-on, downloadable from the page (no Blender here: packed by Node).
+      - run: npm run build:addon
+      - run: cp build/stained_glass_export-*.zip dist/stained_glass_export.zip
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
