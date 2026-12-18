@@ -524,6 +524,10 @@ def test_fix_model(tmp):
     assert len(me.vertices) == 7, f'{len(me.vertices)} points: duplicate merged, loose deleted'
     normals = [p.normal for p in me.polygons]
     assert all(n.dot(normals[0]) > 0.9999 for n in normals), 'all faces should face one way'
+    up = ob.matrix_world.to_3x3() @ __import__('mathutils').Vector((0, 0, 1))
+    # Rotation 0.5 about X was applied: most of the glass faced up (+Z, rotated), so it still does.
+    expected = __import__('mathutils').Matrix.Rotation(0.5, 3, 'X') @ up
+    assert normals[0].dot(expected) > 0.99, ('panel turned over', tuple(normals[0]))
     n = normals[0]
     c = me.vertices[0].co
     assert all(abs((v.co - c).dot(n)) < 1e-6 for v in me.vertices), 'panel should be flat'
@@ -565,6 +569,30 @@ def test_piece_checks_match_web(tmp):
     assert bpy.ops.stained_glass.select_problem(check_id='piece_notch') == {'FINISHED'}
     bpy.ops.object.mode_set(mode='OBJECT')
     assert [p.index for p in ob.data.polygons if p.select] == [2]
+
+
+def test_fix_model_keeps_the_panel_side(tmp):
+    """Recalculating normals on an open flat panel picks a side at random; Fix must not."""
+    # Blender's recalculation points faces away from the origin: a panel below it facing up
+    # (or above it facing down) is the case that used to get turned over.
+    for side, height in ((1, -5), (1, 5), (-1, -5), (-1, 5)):
+        scene = reset_scene()
+        grid = [(x, y, height) for y in range(4) for x in range(4)]
+        quads = [(y * 4 + x, y * 4 + x + 1, y * 4 + x + 5, y * 4 + x + 4)
+                 for y in range(3) for x in range(3)]
+        if side < 0:
+            quads = [q[::-1] for q in quads]
+        quads[4] = quads[4][::-1]  # one stray face
+        me = bpy.data.meshes.new('g')
+        me.from_pydata(grid, [], quads)
+        ob = bpy.data.objects.new('g', me)
+        scene.collection.objects.link(ob)
+        ob.select_set(True)
+        bpy.context.view_layer.objects.active = ob
+        scene.stained_glass.export_scope = 'SELECTED'
+        assert bpy.ops.stained_glass.fix_model() == {'FINISHED'}
+        zs = [p.normal.z for p in ob.data.polygons]
+        assert all(z * side > 0.99 for z in zs), (side, height, zs)
 
 
 def test_pieces_from_crossing_lines(tmp):

@@ -61,10 +61,14 @@ def fix_mesh(bm, mm):
     faces = bm.faces[:]
     if not faces:
         return done
-    before = [f.normal.copy() for f in faces]
-    bmesh.ops.recalc_face_normals(bm, faces=faces)
     bm.normal_update()
+    before = [f.normal.copy() for f in faces]
+    # The side most of the glass faces now, by area: the panel's front, which must not change.
     main = _dominant_normal(faces)
+    if main is not None:
+        facing = sum((f.normal * f.calc_area() for f in faces), Vector())
+        if facing.dot(main) < 0:
+            main = -main
     panel = main is not None and all(abs(f.normal.dot(main)) > PANEL_ANGLE for f in faces)
     if panel:
         # A flat panel: every piece faces the same way as most of the glass.
@@ -81,7 +85,9 @@ def fix_mesh(bm, mm):
                 moved += 1
         done['flattened'] = moved
     else:
-        # Otherwise keep the faces' original side where the recalculation flipped everything.
+        bmesh.ops.recalc_face_normals(bm, faces=faces)
+        bm.normal_update()
+        # Keep the faces' original side where the recalculation flipped everything.
         flipped = sum(1 for f, b in zip(faces, before) if f.normal.dot(b) < 0)
         if flipped > len(faces) / 2:
             bmesh.ops.reverse_faces(bm, faces=faces)
